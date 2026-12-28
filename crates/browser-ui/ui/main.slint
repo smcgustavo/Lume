@@ -1,0 +1,1770 @@
+export struct TabItem {
+    id: int,
+    title: string,
+    url: string,
+    active: bool,
+    suspended: bool,
+    loading: bool,
+    is-new-tab: bool,
+    has-favicon: bool,
+    favicon: image,
+}
+
+export struct PinnedSiteItem {
+    is-add-tile: bool,
+    title: string,
+    url: string,
+    monogram: string,
+    has-thumbnail: bool,
+    thumbnail: image,
+}
+
+export struct PinnedRow {
+    items: [PinnedSiteItem],
+}
+
+// Reusable crisp vector icon button (zero font/glyph fallback issues).
+component IconButton inherits Rectangle {
+    in property <string> icon-commands;
+    in property <float> viewbox-size: 24;
+    in property <length> icon-size: 15px;
+    in property <bool> enabled: true;
+    in property <color> icon-color: #1d1d1f;
+    in property <color> hover-bg: #e5e5ea;
+    in property <color> hover-icon-color: #1d1d1f;
+    in property <color> icon-fill: transparent;
+    in property <length> stroke-w: 1.8px;
+    in property <length> radius: 7px;
+    callback clicked;
+
+    width: 30px;
+    height: 30px;
+    border-radius: root.radius;
+    background: touch.has-hover && root.enabled ? root.hover-bg : transparent;
+    animate background { duration: 110ms; }
+
+    Path {
+        width: root.icon-size;
+        height: root.icon-size;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: root.viewbox-size;
+        viewbox-height: root.viewbox-size;
+        commands: root.icon-commands;
+        stroke: !root.enabled ? #b8b8be : (touch.has-hover ? root.hover-icon-color : root.icon-color);
+        stroke-width: root.stroke-w;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+        fill: !root.enabled ? transparent : root.icon-fill;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Dedicated frameless window caption button (minimize / maximize / close).
+component WindowControlButton inherits Rectangle {
+    in property <string> icon-commands;
+    in property <bool> is-close: false;
+    in property <color> icon-color: #3a3a3c;
+    in property <color> hover-bg: #e5e5ea;
+    callback clicked;
+
+    width: 38px;
+    height: 32px;
+    border-radius: 7px;
+    background: touch.has-hover
+        ? (root.is-close ? #ff453a : root.hover-bg)
+        : transparent;
+    animate background { duration: 110ms; }
+
+    Path {
+        width: 11px;
+        height: 11px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 12;
+        viewbox-height: 12;
+        commands: root.icon-commands;
+        stroke: touch.has-hover && root.is-close ? #ffffff : root.icon-color;
+        stroke-width: 1.3px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+        fill: transparent;
+    }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// Rounded-square pinned site card with mini thumbnail preview (or Add tile).
+component PinnedCard inherits Rectangle {
+    in property <PinnedSiteItem> item;
+    in property <color> card-bg: #f6f6f9;
+    in property <color> card-hover-bg: #ffffff;
+    in property <color> card-border: #e4e4ea;
+    in property <color> card-border-hover: #c8c8d0;
+    in property <color> card-text: #1d1d1f;
+    in property <color> card-muted: #6e6e73;
+    in property <color> tile-bg: #ffffff;
+    in property <color> tile-bar-bg: #f2f2f6;
+    in property <color> add-circle-bg: #e9e9ef;
+    callback open-site(string);
+    callback remove-site(string);
+    callback add-clicked();
+
+    width: 176px;
+    height: 144px;
+    border-radius: 16px;
+    background: card-touch.has-hover ? root.card-hover-bg : root.card-bg;
+    border-width: 1px;
+    border-color: card-touch.has-hover ? root.card-border-hover : root.card-border;
+    drop-shadow-blur: (!item.is-add-tile && card-touch.has-hover) ? 14px : 0px;
+    drop-shadow-color: #0000001a;
+    drop-shadow-offset-y: (!item.is-add-tile && card-touch.has-hover) ? 4px : 0px;
+    animate background, border-color { duration: 130ms; }
+
+    card-touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            if item.is-add-tile {
+                root.add-clicked();
+            } else {
+                root.open-site(item.url);
+            }
+        }
+    }
+
+    if item.is-add-tile: VerticalLayout {
+        width: 176px;
+        height: 144px;
+        alignment: center;
+        spacing: 8px;
+
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: 38px;
+                height: 38px;
+                border-radius: 19px;
+                background: root.add-circle-bg;
+
+                Path {
+                    width: 16px;
+                    height: 16px;
+                    x: 11px;
+                    y: 11px;
+                    viewbox-x: 0;
+                    viewbox-y: 0;
+                    viewbox-width: 24;
+                    viewbox-height: 24;
+                    commands: "M 12 5 L 12 19 M 5 12 L 19 12";
+                    stroke: root.card-muted;
+                    stroke-width: 2px;
+                    stroke-line-cap: round;
+                }
+            }
+        }
+
+        Text {
+            text: "Pin site";
+            font-size: 12.5px;
+            font-weight: 500;
+            color: root.card-muted;
+            horizontal-alignment: center;
+        }
+    }
+
+    if !item.is-add-tile: VerticalLayout {
+        width: 176px;
+        height: 144px;
+        padding: 8px;
+        spacing: 7px;
+
+        // Thumbnail preview frame
+        Rectangle {
+            width: 160px;
+            height: 100px;
+            border-radius: 10px;
+            background: root.tile-bg;
+            border-width: 1px;
+            border-color: root.card-border;
+
+            if item.has-thumbnail: Rectangle {
+                x: 2px;
+                y: 2px;
+                width: 156px;
+                height: 96px;
+                clip: true;
+
+                Image {
+                    width: 156px;
+                    height: 96px;
+                    source: item.thumbnail;
+                    image-fit: cover;
+                }
+            }
+
+            // Sleek miniature browser placeholder until the site is visited once
+            if !item.has-thumbnail: VerticalLayout {
+                width: 160px;
+                height: 100px;
+                spacing: 0px;
+
+                Rectangle {
+                    height: 18px;
+                    background: root.tile-bar-bg;
+                    HorizontalLayout {
+                        padding-left: 7px;
+                        spacing: 4px;
+                        alignment: start;
+                        Rectangle { width: 5px; height: 5px; y: 6.5px; border-radius: 2.5px; background: root.card-border-hover; }
+                        Rectangle { width: 5px; height: 5px; y: 6.5px; border-radius: 2.5px; background: root.card-border-hover; }
+                        Rectangle { width: 5px; height: 5px; y: 6.5px; border-radius: 2.5px; background: root.card-border-hover; }
+                    }
+                }
+
+                Rectangle {
+                    height: 1px;
+                    background: root.card-border;
+                }
+
+                Rectangle {
+                    vertical-stretch: 1;
+                    background: root.tile-bg;
+
+                    Text {
+                        text: item.monogram;
+                        font-size: 28px;
+                        font-weight: 600;
+                        color: root.card-muted;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+
+        Text {
+            text: item.title;
+            font-size: 12px;
+            font-weight: 500;
+            color: root.card-text;
+            overflow: elide;
+            horizontal-alignment: center;
+            height: 18px;
+            vertical-alignment: center;
+        }
+    }
+
+    // Remove (×) button on hover
+    if !item.is-add-tile && card-touch.has-hover: Rectangle {
+        x: 150px;
+        y: 6px;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        background: rm-touch.has-hover ? #ff453a : #1d1d1fb3;
+
+        Path {
+            width: 8px;
+            height: 8px;
+            x: 6px;
+            y: 6px;
+            viewbox-x: 0;
+            viewbox-y: 0;
+            viewbox-width: 12;
+            viewbox-height: 12;
+            commands: "M 2 2 L 10 10 M 10 2 L 2 10";
+            stroke: #ffffff;
+            stroke-width: 1.8px;
+            stroke-line-cap: round;
+        }
+
+        rm-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.remove-site(item.url); }
+        }
+    }
+}
+
+export component BrowserWindow inherits Window {
+    title: "Lume";
+    icon: @image-url("../../../assets/lume-logo-256.png");
+    no-frame: true;
+    preferred-width: 1260px;
+    preferred-height: 780px;
+    min-width: 720px;
+    min-height: 460px;
+    background: #f3f3f5;
+
+    in-out property <string> address-text: "";
+    in-out property <string> start-search-text: "";
+    in-out property <string> new-pin-url: "";
+    in-out property <bool> show-add-pin: false;
+    in property <string> active-title: "Start Page";
+    in property <string> active-url: "about:newtab";
+    in property <string> active-host: "";
+    in property <bool> active-is-pinned: false;
+    in property <bool> can-toggle-engine: false;
+    in property <bool> active-is-compat: false;
+    in property <string> active-engine-badge: "Servo";
+    in property <bool> is-new-tab: true;
+    in property <bool> can-go-back: false;
+    in property <bool> can-go-forward: false;
+    in property <bool> is-maximized: false;
+    in property <string> engine-label: "Servo 0.9";
+    in property <int> suspended-count: 0;
+    in property <string> status-label: "";
+    in-out property <bool> show-settings: false;
+    in-out property <int> theme-mode: 0; // 0 = Claro, 1 = Escuro, 2 = Cinza
+    in-out property <int> memory-saver-mode: 1; // 0 = Leve, 1 = Moderado, 2 = Agressivo
+    in-out property <int> search-engine-mode: 0; // 0 = DuckDuckGo, 1 = Google, 2 = Bing, 3 = Brave, 4 = Startpage
+    in-out property <bool> show-ram-meter: true;
+    in-out property <bool> rounded-corners: true;
+
+    // Theme palette driven by `theme-mode`
+    property <color> bg-chrome: root.theme-mode == 1 ? #1c1c1e : (root.theme-mode == 2 ? #dcdce0 : #f4f4f6);
+    property <color> bg-tab-bar: root.theme-mode == 1 ? #161618 : (root.theme-mode == 2 ? #d2d2d7 : #ececf0);
+    property <color> bg-surface: root.theme-mode == 1 ? #121214 : (root.theme-mode == 2 ? #e5e5ea : #ffffff);
+    property <color> bg-card: root.theme-mode == 1 ? #232326 : (root.theme-mode == 2 ? #ececf0 : #f6f6f9);
+    property <color> bg-input: root.theme-mode == 1 ? #2a2a2e : (root.theme-mode == 2 ? #cfcfd5 : #e9e9ed);
+    property <color> bg-input-focus: root.theme-mode == 1 ? #323236 : (root.theme-mode == 2 ? #f2f2f5 : #ffffff);
+    property <color> bg-hover: root.theme-mode == 1 ? #313136 : (root.theme-mode == 2 ? #c8c8cf : #e5e5ea);
+    property <color> border-subtle: root.theme-mode == 1 ? #343438 : (root.theme-mode == 2 ? #c2c2c9 : #dedee4);
+    property <color> divider-color: root.theme-mode == 1 ? #2c2c30 : (root.theme-mode == 2 ? #bdbdc5 : #dfdfe5);
+    property <color> text-primary: root.theme-mode == 1 ? #f2f2f7 : #1d1d1f;
+    property <color> text-secondary: root.theme-mode == 1 ? #a1a1aa : (root.theme-mode == 2 ? #525258 : #6e6e73);
+    property <color> accent-color: #0a84ff;
+    in property <image> page-image;
+    in property <bool> has-page-image: false;
+    in property <int> page-cursor-kind: 0;
+    in property <[TabItem]> tabs: [];
+    in property <[PinnedRow]> pinned-rows: [];
+
+    callback navigate(string);
+    callback go-back();
+    callback go-forward();
+    callback reload();
+    callback new-tab();
+    callback activate-tab(int);
+    callback close-tab(int);
+    callback close-active-tab();
+    callback cycle-tab(int);
+    callback toggle-pin-active();
+    callback toggle-tab-engine();
+    callback toggle-settings();
+    callback set-theme(int);
+    callback set-memory-saver(int);
+    callback set-search-engine(int);
+    callback set-show-ram-meter(bool);
+    callback set-rounded-corners(bool);
+    callback add-pin(string);
+    callback remove-pin(string);
+    callback drag-window();
+    callback claim-window-focus();
+    callback start-resize-window(int);
+    callback toggle-maximize();
+    callback minimize-window();
+    callback close-window();
+    // Software fallback viewport callbacks
+    callback page-pointer-move(float, float, float, float);
+    callback page-pointer-button(int, bool, float, float, float, float);
+    callback page-scroll(float, float, float, float, float, float);
+    callback page-key(string, bool, bool, bool, bool, bool);
+    callback page-resized(float, float);
+
+    public function clear-address-focus() {
+        addr-input.clear-focus();
+    }
+
+    public function focus-address() {
+        addr-input.focus();
+        addr-input.select-all();
+    }
+
+    // Crisp outer hairline so the frameless window edges stay legible on light desktops
+    key-scope := FocusScope {
+        width: 100%;
+        height: 100%;
+
+        key-pressed(event) => {
+            if (event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta) {
+                if ((event.text == "t" || event.text == "T") && !event.modifiers.shift) {
+                    if (!event.repeat) {
+                        root.new-tab();
+                    }
+                    return accept;
+                }
+                if ((event.text == "w" || event.text == "W") && !event.modifiers.shift) {
+                    if (!event.repeat) {
+                        root.close-active-tab();
+                    }
+                    return accept;
+                }
+                if (event.text == Key.Tab) {
+                    root.cycle-tab(event.modifiers.shift ? -1 : 1);
+                    return accept;
+                }
+                if (event.text == Key.Backtab) {
+                    root.cycle-tab(-1);
+                    return accept;
+                }
+            }
+            return reject;
+        }
+
+        Rectangle {
+            width: 100%;
+            height: 100%;
+            border-radius: (root.rounded-corners && !root.is-maximized) ? 10px : 0px;
+            clip: root.rounded-corners && !root.is-maximized;
+            border-width: root.is-maximized ? 0px : 1px;
+            border-color: root.border-subtle;
+            background: root.bg-chrome;
+
+        VerticalLayout {
+            width: 100%;
+            height: 100%;
+            spacing: 0px;
+
+            // ── Row 1: Unified frameless toolbar (navigation + omnibox + window controls) ──
+            Rectangle {
+                height: 48px;
+                vertical-stretch: 0;
+                background: root.bg-chrome;
+
+                TouchArea {
+                    width: 100%;
+                    height: 100%;
+                    clicked => {
+                        addr-input.clear-focus();
+                        key-scope.focus();
+                    }
+                    moved => {
+                        if self.pressed {
+                            root.drag-window();
+                        }
+                    }
+                    double-clicked => {
+                        root.toggle-maximize();
+                    }
+                }
+
+                HorizontalLayout {
+                    width: 100%;
+                    height: 48px;
+                    padding-left: 10px;
+                    padding-right: 6px;
+                    spacing: 6px;
+
+                    // Left: navigation controls + pin toggle + discreet RAM readout pill
+                    HorizontalLayout {
+                        width: 240px;
+                        spacing: 3px;
+                        alignment: start;
+                        padding-top: 9px;
+
+                        IconButton {
+                            icon-commands: "M 15 6 L 9 12 L 15 18";
+                            stroke-w: 1.6px;
+                            icon-color: root.text-primary;
+                            hover-icon-color: root.text-primary;
+                            hover-bg: root.bg-hover;
+                            enabled: root.can-go-back;
+                            clicked => { root.go-back(); }
+                        }
+
+                        IconButton {
+                            icon-commands: "M 9 6 L 15 12 L 9 18";
+                            stroke-w: 1.6px;
+                            icon-color: root.text-primary;
+                            hover-icon-color: root.text-primary;
+                            hover-bg: root.bg-hover;
+                            enabled: root.can-go-forward;
+                            clicked => { root.go-forward(); }
+                        }
+
+                        IconButton {
+                            icon-commands: "M 19.5 12 A 7.5 7.5 0 1 1 17.3 6.7 M 19.5 4.2 L 19.5 8.2 L 15.5 8.2";
+                            icon-size: 13px;
+                            stroke-w: 1.5px;
+                            icon-color: root.text-secondary;
+                            hover-icon-color: root.text-primary;
+                            hover-bg: root.bg-hover;
+                            enabled: !root.is-new-tab;
+                            clicked => { root.reload(); }
+                        }
+
+                        // Pin / Unpin active website to Start Page
+                        IconButton {
+                            icon-commands: "M 6 4 L 18 4 L 18 20 L 12 16 L 6 20 Z";
+                            icon-size: 13px;
+                            stroke-w: 1.6px;
+                            icon-color: root.active-is-pinned ? #0a84ff : root.text-secondary;
+                            hover-icon-color: root.active-is-pinned ? #0066d6 : root.text-primary;
+                            hover-bg: root.bg-hover;
+                            icon-fill: root.active-is-pinned ? #0a84ff : transparent;
+                            enabled: !root.is-new-tab;
+                            clicked => { root.toggle-pin-active(); }
+                        }
+
+                        if root.show-ram-meter && root.status-label != "": Rectangle {
+                            height: 22px;
+                            y: 4px;
+                            border-radius: 11px;
+                            background: root.bg-input;
+
+                            HorizontalLayout {
+                                padding-left: 8px;
+                                padding-right: 8px;
+                                spacing: 5px;
+                                alignment: center;
+
+                                Rectangle {
+                                    width: 5px;
+                                    height: 5px;
+                                    y: 8.5px;
+                                    border-radius: 2.5px;
+                                    background: #30d158;
+                                }
+
+                                Text {
+                                    text: root.status-label;
+                                    font-size: 10.5px;
+                                    color: root.text-secondary;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        min-width: 12px;
+                        horizontal-stretch: 1;
+                    }
+
+                    // Center: Safari-style unified search / URL pill
+                    Rectangle {
+                        min-width: 240px;
+                        max-width: 600px;
+                        horizontal-stretch: 4;
+                        height: 32px;
+                        y: 8px;
+                        border-radius: 9px;
+                        background: addr-input.has-focus ? root.bg-input-focus : root.bg-input;
+                        border-width: 1px;
+                        border-color: addr-input.has-focus ? #0a84ff : root.border-subtle;
+                        animate background, border-color { duration: 120ms; }
+
+                        HorizontalLayout {
+                            width: 100%;
+                            height: 32px;
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            spacing: 7px;
+
+                            Path {
+                                width: 13px;
+                                height: 13px;
+                                y: 9.5px;
+                                viewbox-x: 0;
+                                viewbox-y: 0;
+                                viewbox-width: 24;
+                                viewbox-height: 24;
+                                commands: root.is-new-tab
+                                    ? "M 11 4 A 7 7 0 1 0 11 18 A 7 7 0 1 0 11 4 Z M 16.5 16.5 L 21 21"
+                                    : "M 7 11 L 17 11 A 2 2 0 0 1 19 13 L 19 19 A 2 2 0 0 1 17 21 L 7 21 A 2 2 0 0 1 5 19 L 5 13 A 2 2 0 0 1 7 11 Z M 8 11 L 8 8 A 4 4 0 0 1 16 8 L 16 11";
+                                stroke: #7c7c82;
+                                stroke-width: 2px;
+                                stroke-line-cap: round;
+                                stroke-line-join: round;
+                                fill: transparent;
+                            }
+
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                height: 30px;
+                                y: 1px;
+                                clip: true;
+
+                                if !addr-input.has-focus && !root.is-new-tab && root.active-host != "": Text {
+                                    x: 0px;
+                                    y: 0px;
+                                    width: parent.width;
+                                    height: 30px;
+                                    text: root.active-host;
+                                    font-size: 13px;
+                                    color: root.text-primary;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+
+                                if !addr-input.has-focus && root.is-new-tab && root.address-text == "": Text {
+                                    x: 0px;
+                                    y: 0px;
+                                    width: parent.width;
+                                    height: 30px;
+                                    text: "Search or enter website name";
+                                    font-size: 13px;
+                                    color: root.text-secondary;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+
+                        addr-input := TextInput {
+                            x: 0px;
+                            y: 0px;
+                            width: parent.width;
+                            height: 30px;
+                            opacity: (self.has-focus || root.is-new-tab || root.active-host == "") ? 1.0 : 0.0;
+                            text <=> root.address-text;
+                            font-size: 13px;
+                            color: root.text-primary;
+                            vertical-alignment: center;
+                            single-line: true;
+                            accepted => {
+                                self.clear-focus();
+                                root.navigate(root.address-text);
+                            }
+                        }
+
+                        if !addr-input.has-focus: TouchArea {
+                            x: 0px;
+                            y: 0px;
+                            width: parent.width;
+                            height: 30px;
+                            mouse-cursor: text;
+                            clicked => {
+                                root.claim-window-focus();
+                                addr-input.focus();
+                                addr-input.select-all();
+                            }
+                        }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        min-width: 12px;
+                        horizontal-stretch: 1;
+                    }
+
+                    // Right: Engine mode pill + New Tab + custom themed window controls
+                    HorizontalLayout {
+                        width: 240px;
+                        spacing: 4px;
+                        alignment: end;
+                        padding-top: 8px;
+
+                        if !root.is-new-tab && root.can-toggle-engine: Rectangle {
+                            height: 24px;
+                            y: 4px;
+                            border-radius: 12px;
+                            background: root.active-is-compat
+                                ? (eng-touch.has-hover ? #d3e7ff : #e3f0ff)
+                                : (eng-touch.has-hover ? #dfdfe6 : #e9e9ed);
+                            border-width: 1px;
+                            border-color: root.active-is-compat ? #b6d7ff : #dcdce2;
+                            animate background, border-color { duration: 120ms; }
+
+                            HorizontalLayout {
+                                padding-left: 9px;
+                                padding-right: 9px;
+                                spacing: 5px;
+                                alignment: center;
+
+                                Rectangle {
+                                    width: 6px;
+                                    height: 6px;
+                                    y: 8px;
+                                    border-radius: 3px;
+                                    background: root.active-is-compat ? #0a84ff : #525258;
+                                }
+
+                                Text {
+                                    text: root.active-engine-badge;
+                                    font-size: 11px;
+                                    font-weight: 600;
+                                    color: root.active-is-compat ? #0066d6 : #3a3a3c;
+                                    vertical-alignment: center;
+                                }
+                            }
+
+                            eng-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.toggle-tab-engine(); }
+                            }
+                        }
+
+                        IconButton {
+                            icon-commands: "M 12 5 L 12 19 M 5 12 L 19 12";
+                            icon-size: 14px;
+                            icon-color: root.text-primary;
+                            hover-icon-color: root.text-primary;
+                            hover-bg: root.bg-hover;
+                            clicked => { root.new-tab(); }
+                        }
+
+                        // Settings gear icon button
+                        IconButton {
+                            icon-commands: "M 12 15 A 3 3 0 1 0 12 9 A 3 3 0 1 0 12 15 Z M 19.4 15 A 1.65 1.65 0 0 0 19.73 16.82 L 19.79 16.88 A 2 2 0 1 1 16.96 19.71 L 16.9 19.65 A 1.65 1.65 0 0 0 15.08 19.32 A 1.65 1.65 0 0 0 14 20.83 L 14 21 A 2 2 0 1 1 10 21 L 10 20.91 A 1.65 1.65 0 0 0 8.92 19.4 A 1.65 1.65 0 0 0 7.1 19.73 L 7.04 19.79 A 2 2 0 1 1 4.21 16.96 L 4.27 16.9 A 1.65 1.65 0 0 0 4.6 15.08 A 1.65 1.65 0 0 0 3.09 14 L 3 14 A 2 2 0 1 1 3 10 L 3.09 10 A 1.65 1.65 0 0 0 4.6 8.92 A 1.65 1.65 0 0 0 4.27 7.1 L 4.21 7.04 A 2 2 0 1 1 7.04 4.21 L 7.1 4.27 A 1.65 1.65 0 0 0 8.92 4.6 A 1.65 1.65 0 0 0 10 3.09 L 10 3 A 2 2 0 1 1 14 3 L 14 3.09 A 1.65 1.65 0 0 0 15.08 4.6 A 1.65 1.65 0 0 0 16.9 4.27 L 16.96 4.21 A 2 2 0 1 1 19.79 7.04 L 19.73 7.1 A 1.65 1.65 0 0 0 19.4 8.92 A 1.65 1.65 0 0 0 20.91 10 L 21 10 A 2 2 0 1 1 21 14 L 20.91 14 A 1.65 1.65 0 0 0 19.4 15 Z";
+                            icon-size: 14px;
+                            stroke-w: 1.7px;
+                            icon-color: root.show-settings ? #0a84ff : root.text-secondary;
+                            hover-icon-color: root.show-settings ? #0a84ff : root.text-primary;
+                            hover-bg: root.bg-hover;
+                            clicked => { root.toggle-settings(); }
+                        }
+
+                        Rectangle {
+                            width: 1px;
+                            height: 16px;
+                            y: 8px;
+                            background: root.divider-color;
+                        }
+
+                        WindowControlButton {
+                            icon-commands: "M 2 6 L 10 6";
+                            icon-color: root.text-secondary;
+                            hover-bg: root.bg-hover;
+                            clicked => { root.minimize-window(); }
+                        }
+
+                        WindowControlButton {
+                            icon-commands: root.is-maximized
+                                ? "M 3.5 2 L 10 2 L 10 8.5 M 2 4 L 8 4 L 8 10 L 2 10 Z"
+                                : "M 2 2 L 10 2 L 10 10 L 2 10 Z";
+                            icon-color: root.text-secondary;
+                            hover-bg: root.bg-hover;
+                            clicked => { root.toggle-maximize(); }
+                        }
+
+                        WindowControlButton {
+                            is-close: true;
+                            icon-commands: "M 2.5 2.5 L 9.5 9.5 M 9.5 2.5 L 2.5 9.5";
+                            icon-color: root.text-secondary;
+                            hover-bg: root.bg-hover;
+                            clicked => { root.close-window(); }
+                        }
+                    }
+                }
+            }
+
+            // ── Row 2: Full-width Safari horizontal tab bar (hidden when only 1 tab is open) ──
+            if root.tabs.length > 1: Rectangle {
+                height: 34px;
+                vertical-stretch: 0;
+                background: root.bg-tab-bar;
+
+                HorizontalLayout {
+                    width: 100%;
+                    height: 34px;
+                    padding-left: 4px;
+                    padding-right: 4px;
+                    padding-top: 3px;
+                    padding-bottom: 3px;
+                    spacing: 3px;
+
+                    for tab in root.tabs: Rectangle {
+                        preferred-width: 0px;
+                        horizontal-stretch: 1;
+                        min-width: 72px;
+                        border-radius: 7px;
+                        background: tab.active
+                            ? root.bg-input-focus
+                            : (ttouch.has-hover ? root.bg-hover : transparent);
+                        border-width: tab.active ? 1px : 0px;
+                        border-color: root.border-subtle;
+                        drop-shadow-blur: tab.active ? 4px : 0px;
+                        drop-shadow-color: #00000018;
+                        drop-shadow-offset-y: tab.active ? 1px : 0px;
+                        animate background { duration: 110ms; }
+
+                        ttouch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.activate-tab(tab.id); }
+                        }
+
+                        HorizontalLayout {
+                            padding-left: 9px;
+                            padding-right: 6px;
+                            spacing: 6px;
+                            alignment: stretch;
+
+                            // Favicon slot (thin ring + reduced opacity when hibernated)
+                            Rectangle {
+                                width: 18px;
+                                height: 18px;
+                                y: 5px;
+                                border-radius: 9px;
+                                border-width: tab.suspended ? 1.2px : 0px;
+                                border-color: #9e9ea6;
+                                opacity: tab.suspended ? 0.48 : 1.0;
+
+                                if tab.has-favicon: Image {
+                                    width: 13px;
+                                    height: 13px;
+                                    x: 2.5px;
+                                    y: 2.5px;
+                                    source: tab.favicon;
+                                    image-fit: contain;
+                                }
+
+                                // Fallback minimalist vector globe / grid icon
+                                if !tab.has-favicon: Path {
+                                    width: 12px;
+                                    height: 12px;
+                                    x: 3px;
+                                    y: 3px;
+                                    viewbox-x: 0;
+                                    viewbox-y: 0;
+                                    viewbox-width: 24;
+                                    viewbox-height: 24;
+                                    commands: tab.is-new-tab
+                                        ? "M 4 4 L 10 4 L 10 10 L 4 10 Z M 14 4 L 20 4 L 20 10 L 14 10 Z M 4 14 L 10 14 L 10 20 L 4 20 Z M 14 14 L 20 14 L 20 20 L 14 20 Z"
+                                        : "M 12 3 A 9 9 0 1 0 12 21 A 9 9 0 1 0 12 3 Z M 3 12 L 21 12 M 12 3 C 15 7 15 17 12 21 C 9 17 9 7 12 3 Z";
+                                    stroke: tab.active ? root.text-primary : root.text-secondary;
+                                    stroke-width: 1.8px;
+                                    stroke-line-cap: round;
+                                    stroke-line-join: round;
+                                    fill: transparent;
+                                }
+                            }
+
+                            Text {
+                                text: tab.title;
+                                font-size: 12px;
+                                font-weight: tab.active ? 600 : 400;
+                                color: tab.active ? root.text-primary : root.text-secondary;
+                                opacity: tab.suspended ? 0.62 : 1.0;
+                                overflow: elide;
+                                horizontal-stretch: 1;
+                                vertical-alignment: center;
+                                horizontal-alignment: center;
+                            }
+
+                            // Crisp SVG close button on hover or active tab
+                            Rectangle {
+                                width: 18px;
+                                height: 18px;
+                                y: 5px;
+                                border-radius: 5px;
+                                opacity: (ttouch.has-hover || tab.active) ? 1.0 : 0.0;
+                                background: ctouch.has-hover ? root.bg-hover : transparent;
+
+                                Path {
+                                    width: 8px;
+                                    height: 8px;
+                                    x: 5px;
+                                    y: 5px;
+                                    viewbox-x: 0;
+                                    viewbox-y: 0;
+                                    viewbox-width: 12;
+                                    viewbox-height: 12;
+                                    commands: "M 2 2 L 10 10 M 10 2 L 2 10";
+                                    stroke: root.text-secondary;
+                                    stroke-width: 1.6px;
+                                    stroke-line-cap: round;
+                                }
+
+                                ctouch := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.close-tab(tab.id); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                height: 1px;
+                vertical-stretch: 0;
+                background: root.divider-color;
+            }
+
+            // ── Viewport (Settings, Customizable Start Page, or active WebView surface) ──
+            Rectangle {
+                vertical-stretch: 1;
+                background: root.bg-surface;
+
+                if root.show-settings: Rectangle {
+                    width: 100%;
+                    height: 100%;
+                    background: root.bg-surface;
+
+                    Flickable {
+                        width: 100%;
+                        height: 100%;
+
+                        VerticalLayout {
+                            width: 100%;
+                            padding: 36px;
+                            spacing: 22px;
+                            alignment: start;
+
+                            // Header
+                            HorizontalLayout {
+                                alignment: center;
+                                HorizontalLayout {
+                                    width: 680px;
+                                    alignment: space-between;
+
+                                    Text {
+                                        text: "Configurações";
+                                        font-size: 24px;
+                                        font-weight: 700;
+                                        color: root.text-primary;
+                                        vertical-alignment: center;
+                                    }
+
+                                    Rectangle {
+                                        width: 86px;
+                                        height: 32px;
+                                        border-radius: 8px;
+                                        background: close-set-t.has-hover ? #0066d6 : #0a84ff;
+
+                                        Text {
+                                            text: "Concluir";
+                                            font-size: 13px;
+                                            font-weight: 600;
+                                            color: #ffffff;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+
+                                        close-set-t := TouchArea {
+                                            mouse-cursor: pointer;
+                                            clicked => { root.toggle-settings(); }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // 1. Tema do navegador
+                            HorizontalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 680px;
+                                    border-radius: 14px;
+                                    background: root.bg-card;
+                                    border-width: 1px;
+                                    border-color: root.border-subtle;
+
+                                    VerticalLayout {
+                                        padding: 18px;
+                                        spacing: 12px;
+
+                                        Text {
+                                            text: "Tema do navegador";
+                                            font-size: 14px;
+                                            font-weight: 600;
+                                            color: root.text-primary;
+                                        }
+
+                                        HorizontalLayout {
+                                            spacing: 8px;
+
+                                            for opt in [
+                                                { id: 0, label: "Claro" },
+                                                { id: 1, label: "Escuro" },
+                                                { id: 2, label: "Cinza" },
+                                            ]: Rectangle {
+                                                height: 36px;
+                                                horizontal-stretch: 1;
+                                                border-radius: 9px;
+                                                background: root.theme-mode == opt.id ? #0a84ff : root.bg-input;
+                                                border-width: 1px;
+                                                border-color: root.theme-mode == opt.id ? #0a84ff : root.border-subtle;
+
+                                                Text {
+                                                    text: opt.label;
+                                                    font-size: 13px;
+                                                    font-weight: 600;
+                                                    color: root.theme-mode == opt.id ? #ffffff : root.text-primary;
+                                                    horizontal-alignment: center;
+                                                    vertical-alignment: center;
+                                                }
+
+                                                TouchArea {
+                                                    mouse-cursor: pointer;
+                                                    clicked => { root.set-theme(opt.id); }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // 2. Economia de memória
+                            HorizontalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 680px;
+                                    border-radius: 14px;
+                                    background: root.bg-card;
+                                    border-width: 1px;
+                                    border-color: root.border-subtle;
+
+                                    VerticalLayout {
+                                        padding: 18px;
+                                        spacing: 12px;
+
+                                        Text {
+                                            text: "Economia de memória";
+                                            font-size: 14px;
+                                            font-weight: 600;
+                                            color: root.text-primary;
+                                        }
+
+                                        VerticalLayout {
+                                            spacing: 8px;
+
+                                            for opt in [
+                                                { id: 0, title: "Leve", desc: "Mantém até 5 abas ativas na memória e hiberna após 30 min sem uso." },
+                                                { id: 1, title: "Moderado", desc: "Mantém até 2 abas ativas e hiberna abas inativas após 10 min (recomendado)." },
+                                                { id: 2, title: "Agressivo", desc: "Mantém apenas 1 aba ativa por vez e hiberna após 2 min para economizar o máximo de RAM." },
+                                            ]: Rectangle {
+                                                height: 58px;
+                                                border-radius: 10px;
+                                                background: root.memory-saver-mode == opt.id ? (root.theme-mode == 1 ? #16304f : #e3f0ff) : root.bg-input;
+                                                border-width: 1px;
+                                                border-color: root.memory-saver-mode == opt.id ? #0a84ff : root.border-subtle;
+
+                                                VerticalLayout {
+                                                    padding-left: 14px;
+                                                    padding-right: 14px;
+                                                    alignment: center;
+                                                    spacing: 3px;
+
+                                                    Text {
+                                                        text: opt.title;
+                                                        font-size: 13px;
+                                                        font-weight: 600;
+                                                        color: root.memory-saver-mode == opt.id ? #0a84ff : root.text-primary;
+                                                    }
+
+                                                    Text {
+                                                        text: opt.desc;
+                                                        font-size: 11.5px;
+                                                        color: root.text-secondary;
+                                                        overflow: elide;
+                                                    }
+                                                }
+
+                                                TouchArea {
+                                                    mouse-cursor: pointer;
+                                                    clicked => { root.set-memory-saver(opt.id); }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // 3. Motor de busca padrão
+                            HorizontalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 680px;
+                                    border-radius: 14px;
+                                    background: root.bg-card;
+                                    border-width: 1px;
+                                    border-color: root.border-subtle;
+
+                                    VerticalLayout {
+                                        padding: 18px;
+                                        spacing: 12px;
+
+                                        Text {
+                                            text: "Motor de busca padrão";
+                                            font-size: 14px;
+                                            font-weight: 600;
+                                            color: root.text-primary;
+                                        }
+
+                                        HorizontalLayout {
+                                            spacing: 8px;
+
+                                            for opt in [
+                                                { id: 0, label: "DuckDuckGo" },
+                                                { id: 1, label: "Google" },
+                                                { id: 2, label: "Bing" },
+                                                { id: 3, label: "Brave" },
+                                                { id: 4, label: "Startpage" },
+                                            ]: Rectangle {
+                                                height: 36px;
+                                                horizontal-stretch: 1;
+                                                border-radius: 9px;
+                                                background: root.search-engine-mode == opt.id ? #0a84ff : root.bg-input;
+                                                border-width: 1px;
+                                                border-color: root.search-engine-mode == opt.id ? #0a84ff : root.border-subtle;
+
+                                                Text {
+                                                    text: opt.label;
+                                                    font-size: 12.5px;
+                                                    font-weight: 600;
+                                                    color: root.search-engine-mode == opt.id ? #ffffff : root.text-primary;
+                                                    horizontal-alignment: center;
+                                                    vertical-alignment: center;
+                                                }
+
+                                                TouchArea {
+                                                    mouse-cursor: pointer;
+                                                    clicked => { root.set-search-engine(opt.id); }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // 4. Medidor de RAM e Cantos da janela
+                            HorizontalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 680px;
+                                    border-radius: 14px;
+                                    background: root.bg-card;
+                                    border-width: 1px;
+                                    border-color: root.border-subtle;
+
+                                    VerticalLayout {
+                                        padding: 18px;
+                                        spacing: 16px;
+
+                                        // RAM meter toggle
+                                        HorizontalLayout {
+                                            alignment: space-between;
+
+                                            VerticalLayout {
+                                                spacing: 2px;
+                                                Text {
+                                                    text: "Exibir medidor de RAM";
+                                                    font-size: 13.5px;
+                                                    font-weight: 600;
+                                                    color: root.text-primary;
+                                                }
+                                                Text {
+                                                    text: "Mostra o consumo somado do Lume e dos processos do WebView2 na barra superior.";
+                                                    font-size: 11.5px;
+                                                    color: root.text-secondary;
+                                                }
+                                            }
+
+                                            Rectangle {
+                                                width: 46px;
+                                                height: 26px;
+                                                y: 5px;
+                                                border-radius: 13px;
+                                                background: root.show-ram-meter ? #30d158 : root.bg-input;
+                                                border-width: 1px;
+                                                border-color: root.show-ram-meter ? #30d158 : root.border-subtle;
+
+                                                Rectangle {
+                                                    width: 20px;
+                                                    height: 20px;
+                                                    y: 2px;
+                                                    x: root.show-ram-meter ? 23px : 2px;
+                                                    border-radius: 10px;
+                                                    background: #ffffff;
+                                                    animate x { duration: 120ms; }
+                                                }
+
+                                                TouchArea {
+                                                    mouse-cursor: pointer;
+                                                    clicked => { root.set-show-ram-meter(!root.show-ram-meter); }
+                                                }
+                                            }
+                                        }
+
+                                        Rectangle {
+                                            height: 1px;
+                                            background: root.divider-color;
+                                        }
+
+                                        // Window corners
+                                        HorizontalLayout {
+                                            alignment: space-between;
+
+                                            VerticalLayout {
+                                                spacing: 2px;
+                                                Text {
+                                                    text: "Cantos da janela";
+                                                    font-size: 13.5px;
+                                                    font-weight: 600;
+                                                    color: root.text-primary;
+                                                }
+                                                Text {
+                                                    text: "Alterna entre cantos arredondados (padrão Windows 11) ou retos.";
+                                                    font-size: 11.5px;
+                                                    color: root.text-secondary;
+                                                }
+                                            }
+
+                                            HorizontalLayout {
+                                                spacing: 6px;
+                                                width: 210px;
+
+                                                Rectangle {
+                                                    height: 32px;
+                                                    horizontal-stretch: 1;
+                                                    border-radius: 8px;
+                                                    background: root.rounded-corners ? #0a84ff : root.bg-input;
+                                                    border-width: 1px;
+                                                    border-color: root.rounded-corners ? #0a84ff : root.border-subtle;
+
+                                                    Text {
+                                                        text: "Arredondados";
+                                                        font-size: 12px;
+                                                        font-weight: 600;
+                                                        color: root.rounded-corners ? #ffffff : root.text-primary;
+                                                        horizontal-alignment: center;
+                                                        vertical-alignment: center;
+                                                    }
+
+                                                    TouchArea {
+                                                        mouse-cursor: pointer;
+                                                        clicked => { root.set-rounded-corners(true); }
+                                                    }
+                                                }
+
+                                                Rectangle {
+                                                    height: 32px;
+                                                    horizontal-stretch: 1;
+                                                    border-radius: 8px;
+                                                    background: !root.rounded-corners ? #0a84ff : root.bg-input;
+                                                    border-width: 1px;
+                                                    border-color: !root.rounded-corners ? #0a84ff : root.border-subtle;
+
+                                                    Text {
+                                                        text: "Retos";
+                                                        font-size: 12px;
+                                                        font-weight: 600;
+                                                        color: !root.rounded-corners ? #ffffff : root.text-primary;
+                                                        horizontal-alignment: center;
+                                                        vertical-alignment: center;
+                                                    }
+
+                                                    TouchArea {
+                                                        mouse-cursor: pointer;
+                                                        clicked => { root.set-rounded-corners(false); }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if !root.show-settings && root.is-new-tab: Rectangle {
+                    width: 100%;
+                    height: 100%;
+
+                    // Clicking empty Start Page space clears focus from URL/search inputs.
+                    TouchArea {
+                        width: 100%;
+                        height: 100%;
+                        clicked => {
+                            addr-input.clear-focus();
+                            sp-search.clear-focus();
+                            key-scope.focus();
+                        }
+                    }
+
+                    VerticalLayout {
+                        width: 100%;
+                        height: 100%;
+                        padding: 40px;
+                        spacing: 28px;
+                        alignment: center;
+
+                    // Centered Start Page search bar
+                    HorizontalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 520px;
+                            height: 44px;
+                            border-radius: 13px;
+                            background: sp-search.has-focus ? root.bg-input-focus : root.bg-input;
+                            border-width: 1px;
+                            border-color: sp-search.has-focus ? #0a84ff : root.border-subtle;
+                            drop-shadow-blur: sp-search.has-focus ? 14px : 0px;
+                            drop-shadow-color: #0a84ff24;
+                            animate background, border-color { duration: 130ms; }
+
+                            TouchArea {
+                                width: 100%;
+                                height: 100%;
+                                mouse-cursor: text;
+                                clicked => {
+                                    root.claim-window-focus();
+                                    sp-search.focus();
+                                }
+                            }
+
+                            HorizontalLayout {
+                                width: 520px;
+                                height: 44px;
+                                padding-left: 15px;
+                                padding-right: 15px;
+                                spacing: 10px;
+
+                                Path {
+                                    width: 16px;
+                                    height: 16px;
+                                    y: 14px;
+                                    viewbox-x: 0;
+                                    viewbox-y: 0;
+                                    viewbox-width: 24;
+                                    viewbox-height: 24;
+                                    commands: "M 11 4 A 7 7 0 1 0 11 18 A 7 7 0 1 0 11 4 Z M 16.5 16.5 L 21 21";
+                                    stroke: root.text-secondary;
+                                    stroke-width: 2px;
+                                    stroke-line-cap: round;
+                                    fill: transparent;
+                                }
+
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                    height: 42px;
+                                    y: 1px;
+                                    clip: true;
+
+                                    if root.start-search-text == "": Text {
+                                        x: 0px;
+                                        y: 0px;
+                                        width: parent.width;
+                                        height: 42px;
+                                        text: "Search or enter website name";
+                                        font-size: 14px;
+                                        color: root.text-secondary;
+                                        vertical-alignment: center;
+                                    }
+
+                                    sp-search := TextInput {
+                                        x: 0px;
+                                        y: 0px;
+                                        width: parent.width;
+                                        height: 42px;
+                                        text <=> root.start-search-text;
+                                        font-size: 14px;
+                                        color: root.text-primary;
+                                        vertical-alignment: center;
+                                        single-line: true;
+                                        accepted => {
+                                            root.navigate(root.start-search-text);
+                                            root.start-search-text = "";
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Inline add-pin input bar (toggled by clicking "+ Pin site")
+                    if root.show-add-pin: HorizontalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 440px;
+                            height: 40px;
+                            border-radius: 11px;
+                            background: root.bg-card;
+                            border-width: 1px;
+                            border-color: root.border-subtle;
+
+                            HorizontalLayout {
+                                width: 440px;
+                                height: 40px;
+                                padding-left: 12px;
+                                padding-right: 6px;
+                                spacing: 8px;
+
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                    height: 38px;
+                                    y: 1px;
+                                    clip: true;
+
+                                    if root.new-pin-url == "": Text {
+                                        x: 0px;
+                                        y: 0px;
+                                        width: parent.width;
+                                        height: 38px;
+                                        text: "example.com";
+                                        font-size: 13px;
+                                        color: root.text-secondary;
+                                        vertical-alignment: center;
+                                    }
+
+                                    pin-input := TextInput {
+                                        x: 0px;
+                                        y: 0px;
+                                        width: parent.width;
+                                        height: 38px;
+                                        text <=> root.new-pin-url;
+                                        font-size: 13px;
+                                        color: root.text-primary;
+                                        vertical-alignment: center;
+                                        single-line: true;
+                                        accepted => {
+                                            root.add-pin(root.new-pin-url);
+                                            root.new-pin-url = "";
+                                            root.show-add-pin = false;
+                                        }
+                                    }
+                                }
+
+                                Rectangle {
+                                    width: 52px;
+                                    height: 28px;
+                                    y: 6px;
+                                    border-radius: 7px;
+                                    background: add-btn.has-hover ? #0066d6 : #0a84ff;
+
+                                    Text {
+                                        text: "Pin";
+                                        font-size: 12px;
+                                        font-weight: 600;
+                                        color: #ffffff;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+
+                                    add-btn := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => {
+                                            root.add-pin(root.new-pin-url);
+                                            root.new-pin-url = "";
+                                            root.show-add-pin = false;
+                                        }
+                                    }
+                                }
+
+                                Rectangle {
+                                    width: 58px;
+                                    height: 28px;
+                                    y: 6px;
+                                    border-radius: 7px;
+                                    background: cancel-btn.has-hover ? root.bg-hover : transparent;
+
+                                    Text {
+                                        text: "Cancel";
+                                        font-size: 12px;
+                                        color: root.text-secondary;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+
+                                    cancel-btn := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => {
+                                            root.new-pin-url = "";
+                                            root.show-add-pin = false;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Pinned sites rounded-square grid with mini thumbnails
+                    VerticalLayout {
+                        spacing: 16px;
+                        alignment: start;
+
+                        for row in root.pinned-rows: HorizontalLayout {
+                            alignment: center;
+                            spacing: 16px;
+
+                            for site in row.items: PinnedCard {
+                                item: site;
+                                card-bg: root.bg-card;
+                                card-hover-bg: root.theme-mode == 1 ? #2c2c30 : (root.theme-mode == 2 ? #f2f2f5 : #ffffff);
+                                card-border: root.border-subtle;
+                                card-border-hover: root.theme-mode == 1 ? #48484d : (root.theme-mode == 2 ? #aaaab2 : #c8c8d0);
+                                card-text: root.text-primary;
+                                card-muted: root.text-secondary;
+                                tile-bg: root.theme-mode == 1 ? #1c1c1f : (root.theme-mode == 2 ? #e8e8ed : #fafafc);
+                                tile-bar-bg: root.theme-mode == 1 ? #26262a : (root.theme-mode == 2 ? #dcdce2 : #f2f2f6);
+                                add-circle-bg: root.bg-input;
+                                open-site(u) => { root.navigate(u); }
+                                remove-site(u) => { root.remove-pin(u); }
+                                add-clicked => { root.show-add-pin = true; }
+                            }
+                        }
+                    }
+                    }
+                }
+
+                // Software fallback viewport (used if GPU child HWND is unavailable)
+                if !root.show-settings && !root.is-new-tab && root.has-page-image: page-viewport := Rectangle {
+                    width: 100%;
+                    height: 100%;
+
+                    init => {
+                        root.page-resized(self.width / 1px, self.height / 1px);
+                    }
+                    changed width => {
+                        root.page-resized(self.width / 1px, self.height / 1px);
+                    }
+                    changed height => {
+                        root.page-resized(self.width / 1px, self.height / 1px);
+                    }
+
+                    Image {
+                        width: 100%;
+                        height: 100%;
+                        source: root.page-image;
+                        image-fit: fill;
+                    }
+
+                    page-focus := FocusScope {
+                        width: 100%;
+                        height: 100%;
+
+                        key-pressed(event) => {
+                            root.page-key(
+                                event.text,
+                                true,
+                                event.modifiers.shift,
+                                event.modifiers.control,
+                                event.modifiers.alt,
+                                event.modifiers.meta
+                            );
+                            return accept;
+                        }
+
+                        key-released(event) => {
+                            root.page-key(
+                                event.text,
+                                false,
+                                event.modifiers.shift,
+                                event.modifiers.control,
+                                event.modifiers.alt,
+                                event.modifiers.meta
+                            );
+                            return accept;
+                        }
+
+                        page-touch := TouchArea {
+                            width: 100%;
+                            height: 100%;
+                            mouse-cursor: root.page-cursor-kind == 1 ? pointer
+                                : root.page-cursor-kind == 2 ? text
+                                : root.page-cursor-kind == 3 ? grab
+                                : root.page-cursor-kind == 4 ? grabbing
+                                : root.page-cursor-kind == 5 ? wait
+                                : root.page-cursor-kind == 6 ? crosshair
+                                : root.page-cursor-kind == 7 ? not-allowed
+                                : default;
+
+                            moved => {
+                                root.page-pointer-move(
+                                    self.mouse-x / 1px,
+                                    self.mouse-y / 1px,
+                                    self.width / 1px,
+                                    self.height / 1px
+                                );
+                            }
+
+                            pointer-event(event) => {
+                                if (event.kind == PointerEventKind.down) {
+                                    page-focus.focus();
+                                    root.page-pointer-button(
+                                        event.button == PointerEventButton.left ? 0 :
+                                            (event.button == PointerEventButton.middle ? 1 : 2),
+                                        true,
+                                        self.mouse-x / 1px,
+                                        self.mouse-y / 1px,
+                                        self.width / 1px,
+                                        self.height / 1px
+                                    );
+                                } else if (event.kind == PointerEventKind.up) {
+                                    root.page-pointer-button(
+                                        event.button == PointerEventButton.left ? 0 :
+                                            (event.button == PointerEventButton.middle ? 1 : 2),
+                                        false,
+                                        self.mouse-x / 1px,
+                                        self.mouse-y / 1px,
+                                        self.width / 1px,
+                                        self.height / 1px
+                                    );
+                                }
+                            }
+
+                            scroll-event(event) => {
+                                root.page-scroll(
+                                    event.delta-x / 1px,
+                                    event.delta-y / 1px,
+                                    self.mouse-x / 1px,
+                                    self.mouse-y / 1px,
+                                    self.width / 1px,
+                                    self.height / 1px
+                                );
+                                return accept;
+                            }
+                        }
+                    }
+                }
+
+                if !root.show-settings && !root.is-new-tab && !root.has-page-image: VerticalLayout {
+                    padding: 40px;
+                    spacing: 12px;
+                    alignment: center;
+
+                    Text {
+                        text: root.active-title;
+                        font-size: 22px;
+                        font-weight: 600;
+                        color: #1d1d1f;
+                        horizontal-alignment: center;
+                    }
+
+                    Text {
+                        text: root.active-url;
+                        font-size: 13px;
+                        color: #0a84ff;
+                        horizontal-alignment: center;
+                    }
+
+                    HorizontalLayout {
+                        alignment: center;
+                        Rectangle {
+                            height: 1px;
+                            width: 240px;
+                            background: #ececf0;
+                        }
+                    }
+
+                    Text {
+                        text: "Engine surface ready (" + root.engine-label + ")";
+                        font-size: 12px;
+                        color: #8e8e93;
+                        horizontal-alignment: center;
+                    }
+                }
+            }
+        }
+
+        // ── Frameless window resize grips (4 edges + 4 corners when not maximized) ──
+        if !root.is-maximized: TouchArea {
+            // Top edge (leaves 10px corners)
+            x: 10px;
+            y: 0px;
+            width: root.width - 20px;
+            height: 5px;
+            mouse-cursor: ns-resize;
+            pointer-event(ev) => {
+                if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                    root.start-resize-window(1);
+                }
+            }
+        }
+        if !root.is-maximized: TouchArea {
+            // Bottom edge
+            x: 10px;
+            y: root.height - 5px;
+            width: root.width - 20px;
+            height: 5px;
+            mouse-cursor: ns-resize;
+            pointer-event(ev) => {
+                if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                    root.start-resize-window(2);
+                }
+            }
+        }
+        if !root.is-maximized: TouchArea {
+            // Left edge
+            x: 0px;
+            y: 10px;
+            width: 5px;
+            height: root.height - 20px;
+            mouse-cursor: ew-resize;
+            pointer-event(ev) => {
+                if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                    root.start-resize-window(3);
+                }
+            }
+        }
+        if !root.is-maximized: TouchArea {
+            // Right edge
+            x: root.width - 5px;
+            y: 10px;
+            width: 5px;
+            height: root.height - 20px;
+            mouse-cursor: ew-resize;
+            pointer-event(ev) => {
+                if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                    root.start-resize-window(4);
+                }
+            }
+        }
+        if !root.is-maximized: TouchArea {
+            // Top-Left corner
+            x: 0px;
+            y: 0px;
+            width: 10px;
+            height: 10px;
+            mouse-cursor: nwse-resize;
+            pointer-event(ev) => {
+                if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                    root.start-resize-window(5);
+                }
+            }
+        }
+        if !root.is-maximized: TouchArea {
+            // Top-Right corner (height 7px so it never blocks the Close button at y=8px)
+            x: root.width - 10px;
+            y: 0px;
+            width: 10px;
+            height: 7px;
+            mouse-cursor: nesw-resize;
+            pointer-event(ev) => {
+                if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                    root.start-resize-window(6);
+                }
+            }
+        }
+        if !root.is-maximized: TouchArea {
+            // Bottom-Left corner
+            x: 0px;
+            y: root.height - 10px;
+            width: 10px;
+            height: 10px;
+            mouse-cursor: nesw-resize;
+            pointer-event(ev) => {
+                if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                    root.start-resize-window(7);
+                }
+            }
+        }
+        if !root.is-maximized: TouchArea {
+            // Bottom-Right corner
+            x: root.width - 10px;
+            y: root.height - 10px;
+            width: 10px;
+            height: 10px;
+            mouse-cursor: nwse-resize;
+            pointer-event(ev) => {
+                if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                    root.start-resize-window(8);
+                }
+            }
+        }
+        }
+    }
+}

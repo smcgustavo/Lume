@@ -1,0 +1,24 @@
+[package]
+name = "browser-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = []
+# Enable the real Servo rendering engine backend.
+# NOTE: First build on Windows compiles SpiderMonkey/Servo and takes several minutes.
+servo = ["dep:servo", "dep:dpi", "dep:euclid", "dep:rustls", "dep:raw-window-handle"]
+# Enable on-demand WebView2 compatibility backend (MSE/EME video, DRM, heavy SPAs).
+webview2 = ["dep:wry", "dep:dpi", "dep:raw-window-handle"]
+
+[dependencies]
+browser-core.workspace = true
+url.workspace = true
+tracing.workspace = true
+servo = { workspace = true, optional = true }
+wry = { workspace = true, optional = true }
+dpi = { version = "0.1", optional = true }
+euclid = { version = "0.22", optional = true }
+rustls = { version = "0.23", optional = true }
+raw-window-handle = { version = "0.6", optional = true }

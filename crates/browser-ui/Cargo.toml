@@ -1,0 +1,21 @@
+[package]
+name = "browser-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = ["webview2"]
+servo = ["webview2", "browser-engine/servo"]
+servo-only = ["browser-engine/servo"]
+webview2 = ["browser-engine/webview2"]
+
+[dependencies]
+browser-core.workspace = true
+browser-engine.workspace = true
+slint.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[build-dependencies]
+slint-build.workspace = true

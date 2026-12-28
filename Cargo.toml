@@ -1,0 +1,38 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/browser-core",
+    "crates/browser-engine",
+    "crates/browser-ui",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+browser-core = { path = "crates/browser-core" }
+browser-engine = { path = "crates/browser-engine" }
+slint = { version = "=1.16.1", features = ["backend-winit", "unstable-winit-030"] }
+slint-build = "=1.16.1"
+servo = { version = "0.9", default-features = false, features = [
+    "aws-lc-rs",
+    "bundled",
+    "clipboard",
+    "js_jit",
+    "harfrust",
+    "media-gstreamer",
+    "subtlecrypto",
+] }
+wry = "0.58"
+url = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = "symbols"
+codegen-units = 16
+
