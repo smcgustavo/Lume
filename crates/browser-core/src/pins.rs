@@ -101,6 +101,20 @@ impl PinStore {
         self.sites.iter().any(|s| normalize_key(&s.url) == target)
     }
 
+    /// Returns the pinned site URL matching `url` (exact normalized key first,
+    /// or a root-domain pin sharing the same host when a site redirects to e.g. `/?hl=...` or `/home`).
+    pub fn matching_pin_url(&self, url: &str) -> Option<String> {
+        let target = normalize_key(url);
+        if let Some(exact) = self.sites.iter().find(|s| normalize_key(&s.url) == target) {
+            return Some(exact.url.clone());
+        }
+        let target_host = normalized_host(url)?;
+        self.sites
+            .iter()
+            .find(|s| is_root_url(&s.url) && normalized_host(&s.url).as_deref() == Some(&target_host))
+            .map(|s| s.url.clone())
+    }
+
     pub fn pin(&mut self, raw_url: &str, title: Option<&str>) -> bool {
         let trimmed = raw_url.trim();
         if trimmed.is_empty() || trimmed == "about:newtab" {
@@ -155,6 +169,18 @@ pub fn normalize_key(raw: &str) -> String {
     raw.trim().trim_end_matches('/').to_lowercase()
 }
 
+fn normalized_host(raw: &str) -> Option<String> {
+    let parsed = url::Url::parse(raw).ok()?;
+    let host = parsed.host_str()?.to_ascii_lowercase();
+    Some(host.strip_prefix("www.").unwrap_or(&host).to_string())
+}
+
+fn is_root_url(raw: &str) -> bool {
+    url::Url::parse(raw)
+        .ok()
+        .is_some_and(|u| (u.path().is_empty() || u.path() == "/") && u.query().is_none())
+}
+
 fn default_pins_path() -> Option<PathBuf> {
     if let Ok(local) = std::env::var("LOCALAPPDATA") {
         return Some(Path::new(&local).join("Lume").join("pins.tsv"));
@@ -184,5 +210,20 @@ mod tests {
 
         assert!(store.unpin("https://rust-lang.org/"));
         assert!(store.sites.is_empty());
+    }
+
+    #[test]
+    fn matching_pin_url_handles_root_redirects() {
+        let mut store = PinStore::new();
+        store.pin("https://www.google.com/", Some("Google"));
+        assert_eq!(
+            store.matching_pin_url("https://google.com/?gws_rd=ssl").as_deref(),
+            Some("https://www.google.com/")
+        );
+        assert_eq!(
+            store.matching_pin_url("https://www.google.com/search?q=rust").as_deref(),
+            Some("https://www.google.com/")
+        );
+        assert_eq!(store.matching_pin_url("https://example.com/"), None);
     }
 }

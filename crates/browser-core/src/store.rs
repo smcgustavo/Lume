@@ -198,6 +198,21 @@ impl BrowserStore {
         }
     }
 
+    pub fn toggle_tab_muted(&mut self, tab_id: TabId) -> Option<bool> {
+        let tab = self.tabs.iter_mut().find(|t| t.id == tab_id)?;
+        if tab.is_new_tab() {
+            return None;
+        }
+        tab.is_muted = !tab.is_muted;
+        Some(tab.is_muted)
+    }
+
+    pub fn set_tab_playing_audio(&mut self, tab_id: TabId, playing: bool) {
+        if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == tab_id) {
+            tab.is_playing_audio = playing;
+        }
+    }
+
     /// Suspends least-recently-active background tabs so at most `max_live_tabs`
     /// non-newtab pages remain loaded in engine memory at once.
     pub fn evict_lru_background_tabs(&mut self, max_live_tabs: usize) -> Vec<TabId> {
@@ -341,5 +356,21 @@ mod tests {
         assert_eq!(store.tabs.iter().find(|t| t.id == t1).unwrap().scroll_y, 420.5);
         assert_eq!(store.tabs.iter().find(|t| t.id == t2).unwrap().status, TabStatus::Background);
         assert_eq!(store.tabs.iter().find(|t| t.id == t3).unwrap().status, TabStatus::Active);
+    }
+
+    #[test]
+    fn toggles_tab_mute_and_tracks_audio_state() {
+        let mut store = BrowserStore::new();
+        let nt = store.open_tab("about:newtab", None);
+        assert_eq!(store.toggle_tab_muted(nt), None);
+
+        let t1 = store.open_tab("https://youtube.com", None);
+        assert!(!store.tabs.iter().find(|t| t.id == t1).unwrap().is_muted);
+        assert_eq!(store.toggle_tab_muted(t1), Some(true));
+        assert!(store.tabs.iter().find(|t| t.id == t1).unwrap().is_muted);
+        assert_eq!(store.toggle_tab_muted(t1), Some(false));
+
+        store.set_tab_playing_audio(t1, true);
+        assert!(store.tabs.iter().find(|t| t.id == t1).unwrap().is_playing_audio);
     }
 }

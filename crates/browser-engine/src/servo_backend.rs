@@ -24,6 +24,7 @@ use url::Url;
 
 use crate::{
     EngineBackend, EngineEvent, FrameBuffer, KeyInput, PageCursor, PointerButton, ViewportSize,
+    downsample_rgba,
 };
 
 /// Saves and restores the calling thread's current WGL context/DC on Windows so
@@ -795,28 +796,6 @@ fn low_ram_preferences() -> Preferences {
     prefs
 }
 
-fn downsample_rgba(src: &[u8], src_w: u32, src_h: u32, dst_w: u32, dst_h: u32) -> FrameBuffer {
-    let dst_w = dst_w.max(1);
-    let dst_h = dst_h.max(1);
-    let mut out = vec![0u8; (dst_w * dst_h * 4) as usize];
-    for y in 0..dst_h {
-        let sy = ((y as u64 * src_h as u64) / dst_h as u64).min(src_h.saturating_sub(1) as u64) as u32;
-        for x in 0..dst_w {
-            let sx = ((x as u64 * src_w as u64) / dst_w as u64).min(src_w.saturating_sub(1) as u64) as u32;
-            let si = ((sy * src_w + sx) * 4) as usize;
-            let di = ((y * dst_w + x) * 4) as usize;
-            if si + 4 <= src.len() && di + 4 <= out.len() {
-                out[di..di + 4].copy_from_slice(&src[si..si + 4]);
-            }
-        }
-    }
-    FrameBuffer {
-        width: dst_w,
-        height: dst_h,
-        rgba: out,
-    }
-}
-
 fn convert_servo_image_to_rgba(img: &servo::Image) -> Option<FrameBuffer> {
     let w = img.width;
     let h = img.height;
@@ -1043,6 +1022,7 @@ pub struct ServoBackend {
     scale_factor: f32,
     views: HashMap<TabId, ServoViewEntry>,
     frames: HashMap<TabId, FrameBuffer>,
+    muted_tabs: HashSet<TabId>,
     events: Rc<RefCell<Vec<EngineEvent>>>,
     dirty_frames: Rc<RefCell<HashSet<TabId>>>,
     pending_scroll_restore: Rc<RefCell<HashMap<TabId, f32>>>,
@@ -1083,6 +1063,7 @@ impl ServoBackend {
             scale_factor: 1.0,
             views: HashMap::new(),
             frames: HashMap::new(),
+            muted_tabs: HashSet::new(),
             events: Rc::new(RefCell::new(Vec::new())),
             dirty_frames: Rc::new(RefCell::new(HashSet::new())),
             pending_scroll_restore: Rc::new(RefCell::new(HashMap::new())),
@@ -1598,6 +1579,23 @@ impl EngineBackend for ServoBackend {
                     }
                 }
             });
+        }
+    }
+
+    fn set_tab_muted(&mut self, tab_id: TabId, muted: bool) {
+        if muted {
+            self.muted_tabs.insert(tab_id);
+        } else {
+            self.muted_tabs.remove(&tab_id);
+        }
+        let _guard = WglContextGuard::save();
+        if let Some(entry) = self.views.get(&tab_id) {
+            let js = if muted {
+                "document.querySelectorAll('audio,video').forEach(m=>{m.muted=true;});"
+            } else {
+                "document.querySelectorAll('audio,video').forEach(m=>{m.muted=false;});"
+            };
+            entry.webview.evaluate_javascript(js, |_| {});
         }
     }
 }

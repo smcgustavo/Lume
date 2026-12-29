@@ -5,6 +5,8 @@ export struct TabItem {
     active: bool,
     suspended: bool,
     loading: bool,
+    muted: bool,
+    playing-audio: bool,
     is-new-tab: bool,
     has-favicon: bool,
     favicon: image,
@@ -21,6 +23,17 @@ export struct PinnedSiteItem {
 
 export struct PinnedRow {
     items: [PinnedSiteItem],
+}
+
+export struct DownloadItem {
+    id: int,
+    file-name: string,
+    path: string,
+    status-text: string,
+    // 0 = InProgress, 1 = Paused, 2 = Completed, 3 = Canceled, 4 = Interrupted
+    state-code: int,
+    progress: float,
+    indeterminate: bool,
 }
 
 // Reusable crisp vector icon button (zero font/glyph fallback issues).
@@ -314,6 +327,7 @@ export component BrowserWindow inherits Window {
     in property <string> active-url: "about:newtab";
     in property <string> active-host: "";
     in property <bool> active-is-pinned: false;
+    in property <bool> active-is-muted: false;
     in property <bool> can-toggle-engine: false;
     in property <bool> active-is-compat: false;
     in property <string> active-engine-badge: "Servo";
@@ -325,6 +339,12 @@ export component BrowserWindow inherits Window {
     in property <int> suspended-count: 0;
     in property <string> status-label: "";
     in-out property <bool> show-settings: false;
+    in-out property <bool> show-downloads: false;
+    in property <[DownloadItem]> downloads: [];
+    in property <int> active-downloads-count: 0;
+    in property <float> downloads-overall-progress: 0.0;
+    in property <bool> downloads-has-unseen-complete: false;
+    in property <string> downloads-badge-text: "";
     in-out property <int> theme-mode: 0; // 0 = Claro, 1 = Escuro, 2 = Cinza
     in-out property <int> memory-saver-mode: 1; // 0 = Leve, 1 = Moderado, 2 = Agressivo
     in-out property <int> search-engine-mode: 0; // 0 = DuckDuckGo, 1 = Google, 2 = Bing, 3 = Brave, 4 = Startpage
@@ -360,8 +380,18 @@ export component BrowserWindow inherits Window {
     callback close-active-tab();
     callback cycle-tab(int);
     callback toggle-pin-active();
+    callback toggle-mute-tab(int);
+    callback toggle-mute-active();
     callback toggle-tab-engine();
     callback toggle-settings();
+    callback toggle-downloads();
+    callback pause-download(int);
+    callback resume-download(int);
+    callback cancel-download(int);
+    callback open-download(int);
+    callback reveal-download(int);
+    callback remove-download(int);
+    callback clear-completed-downloads();
     callback set-theme(int);
     callback set-memory-saver(int);
     callback set-search-engine(int);
@@ -407,6 +437,12 @@ export component BrowserWindow inherits Window {
                 if ((event.text == "w" || event.text == "W") && !event.modifiers.shift) {
                     if (!event.repeat) {
                         root.close-active-tab();
+                    }
+                    return accept;
+                }
+                if ((event.text == "m" || event.text == "M") && !event.modifiers.shift) {
+                    if (!event.repeat) {
+                        root.toggle-mute-active();
                     }
                     return accept;
                 }
@@ -468,7 +504,8 @@ export component BrowserWindow inherits Window {
 
                     // Left: navigation controls + pin toggle + discreet RAM readout pill
                     HorizontalLayout {
-                        width: 240px;
+                        horizontal-stretch: 1;
+                        min-width: 160px;
                         spacing: 3px;
                         alignment: start;
                         padding-top: 9px;
@@ -547,16 +584,11 @@ export component BrowserWindow inherits Window {
                         }
                     }
 
-                    Rectangle {
-                        min-width: 12px;
-                        horizontal-stretch: 1;
-                    }
-
-                    // Center: Safari-style unified search / URL pill
+                    // Center: Safari-style unified search / URL pill (always mathematically centered)
                     Rectangle {
                         min-width: 240px;
                         max-width: 600px;
-                        horizontal-stretch: 4;
+                        horizontal-stretch: 2;
                         height: 32px;
                         y: 8px;
                         border-radius: 9px;
@@ -654,14 +686,10 @@ export component BrowserWindow inherits Window {
                         }
                     }
 
-                    Rectangle {
-                        min-width: 12px;
-                        horizontal-stretch: 1;
-                    }
-
-                    // Right: Engine mode pill + New Tab + custom themed window controls
+                    // Right: Engine mode pill + New Tab + Downloads + Settings + custom window controls
                     HorizontalLayout {
-                        width: 240px;
+                        horizontal-stretch: 1;
+                        min-width: 160px;
                         spacing: 4px;
                         alignment: end;
                         padding-top: 8px;
@@ -715,6 +743,88 @@ export component BrowserWindow inherits Window {
                             clicked => { root.new-tab(); }
                         }
 
+                        // Downloads icon button with live progress bar, badge, and completion dot
+                        Rectangle {
+                            height: 30px;
+                            width: (root.active-downloads-count > 0 && root.downloads-badge-text != "") ? 62px : 30px;
+                            border-radius: 7px;
+                            background: dl-btn-touch.has-hover
+                                ? root.bg-hover
+                                : (root.show-downloads ? root.bg-input : transparent);
+                            animate background, width { duration: 120ms; }
+
+                            HorizontalLayout {
+                                padding-left: 7px;
+                                padding-right: 7px;
+                                spacing: 4px;
+                                alignment: center;
+
+                                Path {
+                                    width: 14px;
+                                    height: 14px;
+                                    y: 8px;
+                                    viewbox-x: 0;
+                                    viewbox-y: 0;
+                                    viewbox-width: 24;
+                                    viewbox-height: 24;
+                                    commands: "M 12 3 L 12 15 M 7 10 L 12 15 L 17 10 M 5 19 L 19 19";
+                                    stroke: (root.show-downloads || root.active-downloads-count > 0)
+                                        ? #0a84ff
+                                        : (dl-btn-touch.has-hover ? root.text-primary : root.text-secondary);
+                                    stroke-width: 1.8px;
+                                    stroke-line-cap: round;
+                                    stroke-line-join: round;
+                                    fill: transparent;
+                                }
+
+                                if root.active-downloads-count > 0 && root.downloads-badge-text != "": Text {
+                                    text: root.downloads-badge-text;
+                                    font-size: 10.5px;
+                                    font-weight: 600;
+                                    color: #0a84ff;
+                                    vertical-alignment: center;
+                                }
+                            }
+
+                            // Mini progress bar inside the bottom edge of the button
+                            if root.active-downloads-count > 0: Rectangle {
+                                x: 5px;
+                                y: parent.height - 4px;
+                                width: parent.width - 10px;
+                                height: 2.5px;
+                                border-radius: 1.25px;
+                                background: root.divider-color;
+                                clip: true;
+
+                                Rectangle {
+                                    x: 0px;
+                                    y: 0px;
+                                    width: root.downloads-overall-progress > 0.0
+                                        ? parent.width * root.downloads-overall-progress
+                                        : parent.width * 0.35;
+                                    height: 2.5px;
+                                    border-radius: 1.25px;
+                                    background: #0a84ff;
+                                    animate width { duration: 150ms; }
+                                }
+                            }
+
+                            // Green dot when a download finishes and hasn't been viewed yet
+                            if root.active-downloads-count == 0 && root.downloads-has-unseen-complete: Rectangle {
+                                x: parent.width - 9px;
+                                y: 4px;
+                                width: 6px;
+                                height: 6px;
+                                border-radius: 3px;
+                                background: #30d158;
+                            }
+
+                            dl-btn-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.toggle-downloads(); }
+                            }
+                        }
+
                         // Settings gear icon button
                         IconButton {
                             icon-commands: "M 12 15 A 3 3 0 1 0 12 9 A 3 3 0 1 0 12 15 Z M 19.4 15 A 1.65 1.65 0 0 0 19.73 16.82 L 19.79 16.88 A 2 2 0 1 1 16.96 19.71 L 16.9 19.65 A 1.65 1.65 0 0 0 15.08 19.32 A 1.65 1.65 0 0 0 14 20.83 L 14 21 A 2 2 0 1 1 10 21 L 10 20.91 A 1.65 1.65 0 0 0 8.92 19.4 A 1.65 1.65 0 0 0 7.1 19.73 L 7.04 19.79 A 2 2 0 1 1 4.21 16.96 L 4.27 16.9 A 1.65 1.65 0 0 0 4.6 15.08 A 1.65 1.65 0 0 0 3.09 14 L 3 14 A 2 2 0 1 1 3 10 L 3.09 10 A 1.65 1.65 0 0 0 4.6 8.92 A 1.65 1.65 0 0 0 4.27 7.1 L 4.21 7.04 A 2 2 0 1 1 7.04 4.21 L 7.1 4.27 A 1.65 1.65 0 0 0 8.92 4.6 A 1.65 1.65 0 0 0 10 3.09 L 10 3 A 2 2 0 1 1 14 3 L 14 3.09 A 1.65 1.65 0 0 0 15.08 4.6 A 1.65 1.65 0 0 0 16.9 4.27 L 16.96 4.21 A 2 2 0 1 1 19.79 7.04 L 19.73 7.1 A 1.65 1.65 0 0 0 19.4 8.92 A 1.65 1.65 0 0 0 20.91 10 L 21 10 A 2 2 0 1 1 21 14 L 20.91 14 A 1.65 1.65 0 0 0 19.4 15 Z";
@@ -756,6 +866,26 @@ export component BrowserWindow inherits Window {
                             hover-bg: root.bg-hover;
                             clicked => { root.close-window(); }
                         }
+                    }
+                }
+                // Sleek 2px global download progress bar along the bottom edge of the toolbar
+                if root.active-downloads-count > 0: Rectangle {
+                    x: 0px;
+                    y: parent.height - 2px;
+                    width: parent.width;
+                    height: 2px;
+                    background: #0a84ff20;
+                    clip: true;
+
+                    Rectangle {
+                        x: 0px;
+                        y: 0px;
+                        width: root.downloads-overall-progress > 0.0
+                            ? parent.width * root.downloads-overall-progress
+                            : parent.width * 0.25;
+                        height: 2px;
+                        background: #0a84ff;
+                        animate width { duration: 150ms; }
                     }
                 }
             }
@@ -853,13 +983,46 @@ export component BrowserWindow inherits Window {
                                 horizontal-alignment: center;
                             }
 
+                            // Per-tab audio / mute indicator (Firefox-style: only shown when playing audio or muted)
+                            if !tab.is-new-tab && (tab.muted || tab.playing-audio): Rectangle {
+                                width: 18px;
+                                height: 18px;
+                                y: 5px;
+                                border-radius: 5px;
+                                background: mtouch.has-hover ? root.bg-hover : transparent;
+
+                                Path {
+                                    width: 12px;
+                                    height: 12px;
+                                    x: 3px;
+                                    y: 3px;
+                                    viewbox-x: 0;
+                                    viewbox-y: 0;
+                                    viewbox-width: 24;
+                                    viewbox-height: 24;
+                                    commands: tab.muted
+                                        ? "M 11 5 L 6 9 L 2 9 L 2 15 L 6 15 L 11 19 Z M 22 9 L 16 15 M 16 9 L 22 15"
+                                        : "M 11 5 L 6 9 L 2 9 L 2 15 L 6 15 L 11 19 Z M 15.5 8.5 A 5 5 0 0 1 15.5 15.5 M 18.5 5.5 A 9 9 0 0 1 18.5 18.5";
+                                    stroke: tab.muted ? #ff453a : #0a84ff;
+                                    stroke-width: 1.8px;
+                                    stroke-line-cap: round;
+                                    stroke-line-join: round;
+                                    fill: transparent;
+                                }
+
+                                mtouch := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.toggle-mute-tab(tab.id); }
+                                }
+                            }
+
                             // Crisp SVG close button on hover or active tab
                             Rectangle {
                                 width: 18px;
                                 height: 18px;
                                 y: 5px;
                                 border-radius: 5px;
-                                opacity: (ttouch.has-hover || tab.active) ? 1.0 : 0.0;
+                                opacity: (ttouch.has-hover || ctouch.has-hover || tab.active) ? 1.0 : 0.0;
                                 background: ctouch.has-hover ? root.bg-hover : transparent;
 
                                 Path {
@@ -1270,7 +1433,388 @@ export component BrowserWindow inherits Window {
                     }
                 }
 
-                if !root.show-settings && root.is-new-tab: Rectangle {
+                if root.show-downloads: Rectangle {
+                    width: 100%;
+                    height: 100%;
+                    background: root.bg-surface;
+
+                    Flickable {
+                        width: 100%;
+                        height: 100%;
+
+                        VerticalLayout {
+                            width: 100%;
+                            padding: 36px;
+                            spacing: 18px;
+                            alignment: start;
+
+                            // Header
+                            HorizontalLayout {
+                                alignment: center;
+                                HorizontalLayout {
+                                    width: 680px;
+                                    alignment: space-between;
+
+                                    VerticalLayout {
+                                        spacing: 2px;
+                                        Text {
+                                            text: "Downloads";
+                                            font-size: 24px;
+                                            font-weight: 700;
+                                            color: root.text-primary;
+                                        }
+                                        if root.active-downloads-count > 0: Text {
+                                            text: root.active-downloads-count == 1
+                                                ? "1 download em andamento"
+                                                : root.active-downloads-count + " downloads em andamento";
+                                            font-size: 12px;
+                                            color: root.accent-color;
+                                        }
+                                    }
+
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        y: 4px;
+
+                                        if root.downloads.length > 0: Rectangle {
+                                            width: 132px;
+                                            height: 32px;
+                                            border-radius: 8px;
+                                            background: clear-dl-t.has-hover ? root.bg-hover : root.bg-input;
+                                            border-width: 1px;
+                                            border-color: root.border-subtle;
+
+                                            Text {
+                                                text: "Limpar concluídos";
+                                                font-size: 12px;
+                                                font-weight: 600;
+                                                color: root.text-primary;
+                                                horizontal-alignment: center;
+                                                vertical-alignment: center;
+                                            }
+
+                                            clear-dl-t := TouchArea {
+                                                mouse-cursor: pointer;
+                                                clicked => { root.clear-completed-downloads(); }
+                                            }
+                                        }
+
+                                        Rectangle {
+                                            width: 86px;
+                                            height: 32px;
+                                            border-radius: 8px;
+                                            background: close-dl-t.has-hover ? #0066d6 : #0a84ff;
+
+                                            Text {
+                                                text: "Concluir";
+                                                font-size: 13px;
+                                                font-weight: 600;
+                                                color: #ffffff;
+                                                horizontal-alignment: center;
+                                                vertical-alignment: center;
+                                            }
+
+                                            close-dl-t := TouchArea {
+                                                mouse-cursor: pointer;
+                                                clicked => { root.toggle-downloads(); }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Empty state
+                            if root.downloads.length == 0: HorizontalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 680px;
+                                    height: 180px;
+                                    border-radius: 14px;
+                                    background: root.bg-card;
+                                    border-width: 1px;
+                                    border-color: root.border-subtle;
+
+                                    VerticalLayout {
+                                        alignment: center;
+                                        spacing: 10px;
+
+                                        Path {
+                                            width: 28px;
+                                            height: 28px;
+                                            x: (parent.width - 28px) / 2;
+                                            viewbox-x: 0;
+                                            viewbox-y: 0;
+                                            viewbox-width: 24;
+                                            viewbox-height: 24;
+                                            commands: "M 12 3 L 12 15 M 7 10 L 12 15 L 17 10 M 5 19 L 19 19";
+                                            stroke: root.text-secondary;
+                                            stroke-width: 1.8px;
+                                            stroke-line-cap: round;
+                                            stroke-line-join: round;
+                                            fill: transparent;
+                                        }
+
+                                        Text {
+                                            text: "Nenhum download ainda";
+                                            font-size: 14px;
+                                            font-weight: 600;
+                                            color: root.text-primary;
+                                            horizontal-alignment: center;
+                                        }
+
+                                        Text {
+                                            text: "Quando você baixar um arquivo, o progresso aparecerá aqui e na barra superior.";
+                                            font-size: 12px;
+                                            color: root.text-secondary;
+                                            horizontal-alignment: center;
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Downloads list
+                            for dl in root.downloads: HorizontalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 680px;
+                                    border-radius: 12px;
+                                    background: root.bg-card;
+                                    border-width: 1px;
+                                    border-color: dl.state-code == 0 ? #0a84ff66 : root.border-subtle;
+
+                                    VerticalLayout {
+                                        padding: 14px;
+                                        spacing: 8px;
+
+                                        HorizontalLayout {
+                                            spacing: 12px;
+                                            alignment: space-between;
+
+                                            // File icon badge
+                                            Rectangle {
+                                                width: 34px;
+                                                height: 34px;
+                                                border-radius: 9px;
+                                                background: dl.state-code == 2
+                                                    ? #30d15822
+                                                    : (dl.state-code == 0
+                                                        ? #0a84ff22
+                                                        : (dl.state-code >= 3 ? #ff453a22 : root.bg-input));
+
+                                                Path {
+                                                    width: 16px;
+                                                    height: 16px;
+                                                    x: 9px;
+                                                    y: 9px;
+                                                    viewbox-x: 0;
+                                                    viewbox-y: 0;
+                                                    viewbox-width: 24;
+                                                    viewbox-height: 24;
+                                                    commands: dl.state-code == 2
+                                                        ? "M 5 13 L 10 18 L 19 7"
+                                                        : (dl.state-code == 1
+                                                            ? "M 8 5 L 8 19 M 16 5 L 16 19"
+                                                            : (dl.state-code >= 3
+                                                                ? "M 6 6 L 18 18 M 18 6 L 6 18"
+                                                                : "M 12 3 L 12 15 M 7 10 L 12 15 L 17 10 M 5 19 L 19 19"));
+                                                    stroke: dl.state-code == 2
+                                                        ? #30d158
+                                                        : (dl.state-code == 0
+                                                            ? #0a84ff
+                                                            : (dl.state-code >= 3 ? #ff453a : root.text-secondary));
+                                                    stroke-width: 2px;
+                                                    stroke-line-cap: round;
+                                                    stroke-line-join: round;
+                                                    fill: transparent;
+                                                }
+                                            }
+
+                                            // Name + status text
+                                            VerticalLayout {
+                                                horizontal-stretch: 1;
+                                                spacing: 2px;
+                                                alignment: center;
+
+                                                Text {
+                                                    text: dl.file-name;
+                                                    font-size: 13px;
+                                                    font-weight: 600;
+                                                    color: root.text-primary;
+                                                    overflow: elide;
+                                                }
+
+                                                Text {
+                                                    text: dl.status-text;
+                                                    font-size: 11.5px;
+                                                    color: dl.state-code == 4
+                                                        ? #ff453a
+                                                        : (dl.state-code == 2 ? #30d158 : root.text-secondary);
+                                                    overflow: elide;
+                                                }
+                                            }
+
+                                            // Action buttons
+                                            HorizontalLayout {
+                                                spacing: 6px;
+                                                alignment: end;
+                                                y: 4px;
+
+                                                if dl.state-code == 0: Rectangle {
+                                                    width: 64px;
+                                                    height: 26px;
+                                                    border-radius: 6px;
+                                                    background: pause-t.has-hover ? root.bg-hover : root.bg-input;
+                                                    border-width: 1px;
+                                                    border-color: root.border-subtle;
+                                                    Text {
+                                                        text: "Pausar";
+                                                        font-size: 11px;
+                                                        font-weight: 600;
+                                                        color: root.text-primary;
+                                                        horizontal-alignment: center;
+                                                        vertical-alignment: center;
+                                                    }
+                                                    pause-t := TouchArea {
+                                                        mouse-cursor: pointer;
+                                                        clicked => { root.pause-download(dl.id); }
+                                                    }
+                                                }
+
+                                                if dl.state-code == 1: Rectangle {
+                                                    width: 68px;
+                                                    height: 26px;
+                                                    border-radius: 6px;
+                                                    background: resume-t.has-hover ? #0066d6 : #0a84ff;
+                                                    Text {
+                                                        text: "Retomar";
+                                                        font-size: 11px;
+                                                        font-weight: 600;
+                                                        color: #ffffff;
+                                                        horizontal-alignment: center;
+                                                        vertical-alignment: center;
+                                                    }
+                                                    resume-t := TouchArea {
+                                                        mouse-cursor: pointer;
+                                                        clicked => { root.resume-download(dl.id); }
+                                                    }
+                                                }
+
+                                                if dl.state-code == 0 || dl.state-code == 1: Rectangle {
+                                                    width: 66px;
+                                                    height: 26px;
+                                                    border-radius: 6px;
+                                                    background: cancel-t.has-hover ? #ff453a28 : root.bg-input;
+                                                    border-width: 1px;
+                                                    border-color: cancel-t.has-hover ? #ff453a : root.border-subtle;
+                                                    Text {
+                                                        text: "Cancelar";
+                                                        font-size: 11px;
+                                                        font-weight: 600;
+                                                        color: #ff453a;
+                                                        horizontal-alignment: center;
+                                                        vertical-alignment: center;
+                                                    }
+                                                    cancel-t := TouchArea {
+                                                        mouse-cursor: pointer;
+                                                        clicked => { root.cancel-download(dl.id); }
+                                                    }
+                                                }
+
+                                                if dl.state-code == 2: Rectangle {
+                                                    width: 56px;
+                                                    height: 26px;
+                                                    border-radius: 6px;
+                                                    background: open-dl-t.has-hover ? #0066d6 : #0a84ff;
+                                                    Text {
+                                                        text: "Abrir";
+                                                        font-size: 11px;
+                                                        font-weight: 600;
+                                                        color: #ffffff;
+                                                        horizontal-alignment: center;
+                                                        vertical-alignment: center;
+                                                    }
+                                                    open-dl-t := TouchArea {
+                                                        mouse-cursor: pointer;
+                                                        clicked => { root.open-download(dl.id); }
+                                                    }
+                                                }
+
+                                                if dl.state-code == 2: Rectangle {
+                                                    width: 56px;
+                                                    height: 26px;
+                                                    border-radius: 6px;
+                                                    background: reveal-dl-t.has-hover ? root.bg-hover : root.bg-input;
+                                                    border-width: 1px;
+                                                    border-color: root.border-subtle;
+                                                    Text {
+                                                        text: "Pasta";
+                                                        font-size: 11px;
+                                                        font-weight: 600;
+                                                        color: root.text-primary;
+                                                        horizontal-alignment: center;
+                                                        vertical-alignment: center;
+                                                    }
+                                                    reveal-dl-t := TouchArea {
+                                                        mouse-cursor: pointer;
+                                                        clicked => { root.reveal-download(dl.id); }
+                                                    }
+                                                }
+
+                                                if dl.state-code >= 2: Rectangle {
+                                                    width: 26px;
+                                                    height: 26px;
+                                                    border-radius: 6px;
+                                                    background: rem-dl-t.has-hover ? root.bg-hover : transparent;
+                                                    Path {
+                                                        width: 10px;
+                                                        height: 10px;
+                                                        x: 8px;
+                                                        y: 8px;
+                                                        viewbox-x: 0;
+                                                        viewbox-y: 0;
+                                                        viewbox-width: 12;
+                                                        viewbox-height: 12;
+                                                        commands: "M 2 2 L 10 10 M 10 2 L 2 10";
+                                                        stroke: root.text-secondary;
+                                                        stroke-width: 1.6px;
+                                                        stroke-line-cap: round;
+                                                    }
+                                                    rem-dl-t := TouchArea {
+                                                        mouse-cursor: pointer;
+                                                        clicked => { root.remove-download(dl.id); }
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        // Per-item progress bar while active or paused
+                                        if dl.state-code == 0 || dl.state-code == 1: Rectangle {
+                                            width: 100%;
+                                            height: 5px;
+                                            border-radius: 2.5px;
+                                            background: root.bg-input;
+                                            clip: true;
+
+                                            Rectangle {
+                                                x: 0px;
+                                                y: 0px;
+                                                width: dl.indeterminate
+                                                    ? parent.width * 0.35
+                                                    : parent.width * dl.progress;
+                                                height: 5px;
+                                                border-radius: 2.5px;
+                                                background: dl.state-code == 1 ? #8e8e93 : #0a84ff;
+                                                animate width { duration: 150ms; }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if !root.show-settings && !root.show-downloads && root.is-new-tab: Rectangle {
                     width: 100%;
                     height: 100%;
 
@@ -1511,7 +2055,7 @@ export component BrowserWindow inherits Window {
                 }
 
                 // Software fallback viewport (used if GPU child HWND is unavailable)
-                if !root.show-settings && !root.is-new-tab && root.has-page-image: page-viewport := Rectangle {
+                if !root.show-settings && !root.show-downloads && !root.is-new-tab && root.has-page-image: page-viewport := Rectangle {
                     width: 100%;
                     height: 100%;
 
@@ -1621,7 +2165,7 @@ export component BrowserWindow inherits Window {
                     }
                 }
 
-                if !root.show-settings && !root.is-new-tab && !root.has-page-image: VerticalLayout {
+                if !root.show-settings && !root.show-downloads && !root.is-new-tab && !root.has-page-image: VerticalLayout {
                     padding: 40px;
                     spacing: 12px;
                     alignment: center;

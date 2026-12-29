@@ -5,7 +5,7 @@
 //! - `Compat (WebView2)` is strictly opt-in when the user explicitly clicks the `Servo` -> `Compat`
 //!   button in the toolbar (e.g. for commercial Widevine/PlayReady DRM sites) or sets `LUME_FORCE_COMPAT=1`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use browser_core::TabId;
 use url::Url;
@@ -30,6 +30,7 @@ pub struct HybridBackend {
     tab_kinds: HashMap<TabId, TabEngineKind>,
     manual_overrides: HashMap<TabId, TabEngineKind>,
     tab_urls: HashMap<TabId, String>,
+    muted_tabs: HashSet<TabId>,
     viewport: ViewportSize,
 }
 
@@ -43,6 +44,7 @@ impl HybridBackend {
             tab_kinds: HashMap::new(),
             manual_overrides: HashMap::new(),
             tab_urls: HashMap::new(),
+            muted_tabs: HashSet::new(),
             viewport: ViewportSize {
                 width: 1260,
                 height: 697,
@@ -115,6 +117,12 @@ impl EngineBackend for HybridBackend {
         self.compat.hide_all_views();
     }
 
+    fn show_view(&mut self, tab_id: TabId) {
+        if self.tab_engine_kind(tab_id) == TabEngineKind::Compat {
+            self.compat.show_view(tab_id);
+        }
+    }
+
     fn tab_engine_kind(&self, tab_id: TabId) -> TabEngineKind {
         if let Some(&kind) = self.tab_kinds.get(&tab_id) {
             return kind;
@@ -161,12 +169,16 @@ impl EngineBackend for HybridBackend {
         }
 
         self.set_pending_scroll_y(tab_id, scroll_y);
+        let is_muted = self.muted_tabs.contains(&tab_id);
         match next {
             TabEngineKind::Servo => {
                 self.compat.hide_all_views();
-                self.ensure_servo().create_view(tab_id, url, viewport);
+                let s = self.ensure_servo();
+                s.set_tab_muted(tab_id, is_muted);
+                s.create_view(tab_id, url, viewport);
             }
             TabEngineKind::Compat => {
+                self.compat.set_tab_muted(tab_id, is_muted);
                 self.compat.create_view(tab_id, url, viewport);
             }
         }
@@ -413,11 +425,40 @@ impl EngineBackend for HybridBackend {
     }
 
     fn capture_thumbnail(&mut self, tab_id: TabId, url: &str) {
-        if self.tab_engine_kind(tab_id) == TabEngineKind::Servo {
-            if let Some(s) = &mut self.servo {
-                s.capture_thumbnail(tab_id, url);
+        match self.tab_engine_kind(tab_id) {
+            TabEngineKind::Servo => {
+                if let Some(s) = &mut self.servo {
+                    s.capture_thumbnail(tab_id, url);
+                }
+            }
+            TabEngineKind::Compat => {
+                self.compat.capture_thumbnail(tab_id, url);
             }
         }
+    }
+
+    fn set_tab_muted(&mut self, tab_id: TabId, muted: bool) {
+        if muted {
+            self.muted_tabs.insert(tab_id);
+        } else {
+            self.muted_tabs.remove(&tab_id);
+        }
+        if let Some(s) = &mut self.servo {
+            s.set_tab_muted(tab_id, muted);
+        }
+        self.compat.set_tab_muted(tab_id, muted);
+    }
+
+    fn pause_download(&mut self, id: u64) {
+        self.compat.pause_download(id);
+    }
+
+    fn resume_download(&mut self, id: u64) {
+        self.compat.resume_download(id);
+    }
+
+    fn cancel_download(&mut self, id: u64) {
+        self.compat.cancel_download(id);
     }
 }
 

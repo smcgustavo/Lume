@@ -10,7 +10,15 @@ default = []
 # NOTE: First build on Windows compiles SpiderMonkey/Servo and takes several minutes.
 servo = ["dep:servo", "dep:dpi", "dep:euclid", "dep:rustls", "dep:raw-window-handle"]
 # Enable on-demand WebView2 compatibility backend (MSE/EME video, DRM, heavy SPAs).
-webview2 = ["dep:wry", "dep:dpi", "dep:raw-window-handle"]
+webview2 = [
+    "dep:wry",
+    "dep:dpi",
+    "dep:raw-window-handle",
+    "dep:webview2-com",
+    "dep:windows",
+    "dep:windows-core",
+    "dep:png",
+]
 
 [dependencies]
 browser-core.workspace = true
@@ -22,3 +30,12 @@ dpi = { version = "0.1", optional = true }
 euclid = { version = "0.22", optional = true }
 rustls = { version = "0.23", optional = true }
 raw-window-handle = { version = "0.6", optional = true }
+webview2-com = { version = "0.39", optional = true }
+windows = { version = "0.62", optional = true, features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+] }
+windows-core = { version = "0.62", optional = true }
+png = { version = "0.18", optional = true }

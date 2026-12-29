@@ -991,11 +991,15 @@ dependencies = [
  "browser-core",
  "dpi",
  "euclid",
+ "png 0.18.1",
  "raw-window-handle",
  "rustls",
  "servo",
  "tracing",
  "url",
+ "webview2-com",
+ "windows 0.62.2",
+ "windows-core 0.62.2",
  "wry",
 ]
 

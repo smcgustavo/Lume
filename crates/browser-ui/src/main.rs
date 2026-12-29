@@ -14,8 +14,8 @@ use browser_core::{
     ThemeMode, model::display_title_for_url, normalize_key, resolve_omnibox_input_with_engine,
 };
 use browser_engine::{
-    EngineBackend, EngineEvent, FrameBuffer, KeyInput, PageCursor, PointerButton, TabEngineKind,
-    ViewportSize,
+    DownloadState, EngineBackend, EngineEvent, FrameBuffer, KeyInput, PageCursor, PointerButton,
+    TabEngineKind, ViewportSize,
 };
 use slint::winit_030::WinitWindowAccessor;
 use slint::{Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, Timer, TimerMode, VecModel};
@@ -135,6 +135,168 @@ fn create_engine() -> Box<dyn EngineBackend> {
         Box::new(browser_engine::StubBackend::new())
     }
 }
+
+struct DownloadRecord {
+    id: u64,
+    file_name: String,
+    path: String,
+    state: DownloadState,
+    received_bytes: u64,
+    total_bytes: Option<u64>,
+}
+
+fn format_bytes(bytes: u64) -> String {
+    const KB: f64 = 1024.0;
+    const MB: f64 = KB * 1024.0;
+    const GB: f64 = MB * 1024.0;
+    let b = bytes as f64;
+    if b >= GB {
+        format!("{:.2} GB", b / GB)
+    } else if b >= MB {
+        format!("{:.1} MB", b / MB)
+    } else if b >= KB {
+        format!("{:.0} KB", b / KB)
+    } else {
+        format!("{bytes} B")
+    }
+}
+
+fn download_state_code(state: DownloadState) -> i32 {
+    match state {
+        DownloadState::InProgress => 0,
+        DownloadState::Paused => 1,
+        DownloadState::Completed => 2,
+        DownloadState::Canceled => 3,
+        DownloadState::Interrupted => 4,
+    }
+}
+
+fn format_download_status(rec: &DownloadRecord) -> String {
+    match rec.state {
+        DownloadState::InProgress => match rec.total_bytes {
+            Some(total) if total > 0 => {
+                let pct = ((rec.received_bytes as f64 / total as f64) * 100.0).clamp(0.0, 100.0);
+                format!(
+                    "{} / {} · {:.0}%",
+                    format_bytes(rec.received_bytes),
+                    format_bytes(total),
+                    pct
+                )
+            }
+            _ => format!("{} baixados...", format_bytes(rec.received_bytes)),
+        },
+        DownloadState::Paused => match rec.total_bytes {
+            Some(total) if total > 0 => format!(
+                "Pausado · {} / {}",
+                format_bytes(rec.received_bytes),
+                format_bytes(total)
+            ),
+            _ => format!("Pausado · {}", format_bytes(rec.received_bytes)),
+        },
+        DownloadState::Completed => {
+            let size = rec.total_bytes.unwrap_or(rec.received_bytes);
+            if size > 0 {
+                format!("Concluído · {}", format_bytes(size))
+            } else {
+                "Concluído".to_string()
+            }
+        }
+        DownloadState::Canceled => "Cancelado".to_string(),
+        DownloadState::Interrupted => "Erro no download".to_string(),
+    }
+}
+
+fn sync_downloads_ui(
+    window: &BrowserWindow,
+    records: &[DownloadRecord],
+    has_unseen_complete: bool,
+) {
+    let mut active_count = 0usize;
+    let mut known_received = 0u64;
+    let mut known_total = 0u64;
+    let mut single_known_pct: Option<u32> = None;
+
+    let items: Vec<DownloadItem> = records
+        .iter()
+        .map(|rec| {
+            let (progress, indeterminate) = match rec.total_bytes {
+                Some(total) if total > 0 => (
+                    (rec.received_bytes as f64 / total as f64).clamp(0.0, 1.0) as f32,
+                    false,
+                ),
+                _ => (0.0, rec.state == DownloadState::InProgress),
+            };
+            if rec.state == DownloadState::InProgress {
+                active_count += 1;
+                if let Some(total) = rec.total_bytes.filter(|&t| t > 0) {
+                    known_received = known_received.saturating_add(rec.received_bytes);
+                    known_total = known_total.saturating_add(total);
+                    single_known_pct =
+                        Some(((rec.received_bytes as f64 / total as f64) * 100.0).clamp(0.0, 100.0).round() as u32);
+                }
+            }
+            DownloadItem {
+                id: rec.id as i32,
+                file_name: rec.file_name.clone().into(),
+                path: rec.path.clone().into(),
+                status_text: format_download_status(rec).into(),
+                state_code: download_state_code(rec.state),
+                progress,
+                indeterminate,
+            }
+        })
+        .collect();
+
+    let overall_progress = if known_total > 0 {
+        (known_received as f64 / known_total as f64).clamp(0.0, 1.0) as f32
+    } else {
+        0.0
+    };
+
+    let badge_text = if active_count == 1 {
+        single_known_pct
+            .map(|p| format!("{p}%"))
+            .unwrap_or_else(|| "1".to_string())
+    } else if active_count > 1 {
+        if known_total > 0 {
+            format!("{:.0}%", overall_progress * 100.0)
+        } else {
+            active_count.to_string()
+        }
+    } else {
+        String::new()
+    };
+
+    window.set_downloads(ModelRc::new(VecModel::from(items)));
+    window.set_active_downloads_count(active_count as i32);
+    window.set_downloads_overall_progress(overall_progress);
+    window.set_downloads_badge_text(badge_text.into());
+    window.set_downloads_has_unseen_complete(has_unseen_complete);
+}
+
+#[cfg(windows)]
+fn open_downloaded_file(path: &str) {
+    if path.is_empty() {
+        return;
+    }
+    let _ = std::process::Command::new("explorer").arg(path).spawn();
+}
+
+#[cfg(not(windows))]
+fn open_downloaded_file(_path: &str) {}
+
+#[cfg(windows)]
+fn reveal_downloaded_file(path: &str) {
+    if path.is_empty() {
+        return;
+    }
+    let _ = std::process::Command::new("explorer")
+        .arg(format!("/select,{path}"))
+        .spawn();
+}
+
+#[cfg(not(windows))]
+fn reveal_downloaded_file(_path: &str) {}
 
 fn format_status_label(suspended: usize) -> String {
     match (memory::current_process_ram_mb(), suspended) {
@@ -296,6 +458,8 @@ fn sync_ui(
                 active: t.status == TabStatus::Active,
                 suspended: t.status == TabStatus::Suspended,
                 loading: t.is_loading,
+                muted: t.is_muted,
+                playing_audio: t.is_playing_audio,
                 is_new_tab: t.is_new_tab(),
                 has_favicon: fav.is_some(),
                 favicon: fav.unwrap_or_default(),
@@ -330,6 +494,7 @@ fn sync_ui(
             .into(),
         );
         window.set_active_is_pinned(!is_nt && pins.is_pinned(&active.url));
+        window.set_active_is_muted(!is_nt && active.is_muted);
         window.set_can_toggle_engine(!is_nt && engine.supports_engine_toggle());
         window.set_active_is_compat(!is_nt && tab_kind == TabEngineKind::Compat);
         window.set_active_engine_badge(tab_kind.badge_label().into());
@@ -522,15 +687,19 @@ fn main() -> Result<(), slint::PlatformError> {
     let current_top_px = Rc::new(Cell::new(83i32));
 
     let show_settings = Rc::new(Cell::new(false));
+    let show_downloads = Rc::new(Cell::new(false));
+    let downloads: Rc<RefCell<Vec<DownloadRecord>>> = Rc::new(RefCell::new(Vec::new()));
+    let has_unseen_complete_download = Rc::new(Cell::new(false));
 
-    // Synchronizes mutual exclusion between Slint's Settings/Start Page, Servo's GPU child HWND,
+    // Synchronizes mutual exclusion between Slint's Settings/Downloads/Start Page, Servo's GPU child HWND,
     // and on-demand WebView2 Compat child HWNDs so surfaces never overlap or steal input.
     let sync_viewport_visibility = {
         #[cfg(all(windows, any(feature = "servo", feature = "webview2")))]
         let child = gpu_child.clone();
         let settings_open = show_settings.clone();
+        let downloads_open = show_downloads.clone();
         move |st: &BrowserStore, eng: &mut dyn EngineBackend| {
-            let active_state = if settings_open.get() {
+            let active_state = if settings_open.get() || downloads_open.get() {
                 None
             } else {
                 st.active_tab()
@@ -554,11 +723,12 @@ fn main() -> Result<(), slint::PlatformError> {
                     }
                     eng.request_repaint(tab_id);
                 }
-                Some((_tab_id, TabEngineKind::Compat)) => {
+                Some((tab_id, TabEngineKind::Compat)) => {
                     #[cfg(all(windows, any(feature = "servo", feature = "webview2")))]
                     if let Some(c) = child.borrow().as_ref() {
                         c.set_visible(false);
                     }
+                    eng.show_view(tab_id);
                 }
             }
         }
@@ -582,16 +752,115 @@ fn main() -> Result<(), slint::PlatformError> {
         let store = store.clone();
         let engine = engine.clone();
         let show_settings = show_settings.clone();
+        let show_downloads = show_downloads.clone();
         let vis = sync_viewport_visibility.clone();
         window.on_toggle_settings(move || {
             let next = !show_settings.get();
             show_settings.set(next);
+            if next {
+                show_downloads.set(false);
+            }
             vis(&store.borrow(), engine.borrow_mut().as_mut());
             if let Some(w) = weak.upgrade() {
                 w.set_show_settings(next);
                 if next {
+                    w.set_show_downloads(false);
                     w.invoke_clear_address_focus();
                 }
+            }
+        });
+    }
+
+    // Downloads panel toggle & actions
+    {
+        let weak = window.as_weak();
+        let store = store.clone();
+        let engine = engine.clone();
+        let show_settings = show_settings.clone();
+        let show_downloads = show_downloads.clone();
+        let downloads = downloads.clone();
+        let unseen = has_unseen_complete_download.clone();
+        let vis = sync_viewport_visibility.clone();
+        window.on_toggle_downloads(move || {
+            let next = !show_downloads.get();
+            show_downloads.set(next);
+            if next {
+                show_settings.set(false);
+                unseen.set(false);
+            }
+            vis(&store.borrow(), engine.borrow_mut().as_mut());
+            if let Some(w) = weak.upgrade() {
+                w.set_show_downloads(next);
+                if next {
+                    w.set_show_settings(false);
+                    w.invoke_clear_address_focus();
+                }
+                sync_downloads_ui(&w, &downloads.borrow(), unseen.get());
+            }
+        });
+    }
+
+    {
+        let engine = engine.clone();
+        window.on_pause_download(move |id| {
+            engine.borrow_mut().pause_download(id as u64);
+        });
+    }
+
+    {
+        let engine = engine.clone();
+        window.on_resume_download(move |id| {
+            engine.borrow_mut().resume_download(id as u64);
+        });
+    }
+
+    {
+        let engine = engine.clone();
+        window.on_cancel_download(move |id| {
+            engine.borrow_mut().cancel_download(id as u64);
+        });
+    }
+
+    {
+        let downloads = downloads.clone();
+        window.on_open_download(move |id| {
+            if let Some(rec) = downloads.borrow().iter().find(|r| r.id == id as u64) {
+                open_downloaded_file(&rec.path);
+            }
+        });
+    }
+
+    {
+        let downloads = downloads.clone();
+        window.on_reveal_download(move |id| {
+            if let Some(rec) = downloads.borrow().iter().find(|r| r.id == id as u64) {
+                reveal_downloaded_file(&rec.path);
+            }
+        });
+    }
+
+    {
+        let weak = window.as_weak();
+        let downloads = downloads.clone();
+        let unseen = has_unseen_complete_download.clone();
+        window.on_remove_download(move |id| {
+            downloads.borrow_mut().retain(|r| r.id != id as u64);
+            if let Some(w) = weak.upgrade() {
+                sync_downloads_ui(&w, &downloads.borrow(), unseen.get());
+            }
+        });
+    }
+
+    {
+        let weak = window.as_weak();
+        let downloads = downloads.clone();
+        let unseen = has_unseen_complete_download.clone();
+        window.on_clear_completed_downloads(move || {
+            downloads.borrow_mut().retain(|r| {
+                matches!(r.state, DownloadState::InProgress | DownloadState::Paused)
+            });
+            if let Some(w) = weak.upgrade() {
+                sync_downloads_ui(&w, &downloads.borrow(), unseen.get());
             }
         });
     }
@@ -896,12 +1165,14 @@ fn main() -> Result<(), slint::PlatformError> {
         let assets = assets.clone();
         let settings = settings.clone();
         let show_settings = show_settings.clone();
+        let show_downloads = show_downloads.clone();
         let engine = engine.clone();
         let vis = sync_viewport_visibility.clone();
         window.on_navigate(move |raw| {
             let resolved =
                 resolve_omnibox_input_with_engine(raw.as_str(), settings.borrow().search_engine);
             show_settings.set(false);
+            show_downloads.set(false);
             let mut st = store.borrow_mut();
             if let Some(tab_id) = st.navigate_active(resolved.clone()) {
                 assets.borrow_mut().favicons.remove(&tab_id);
@@ -915,6 +1186,7 @@ fn main() -> Result<(), slint::PlatformError> {
             }
             if let Some(w) = weak.upgrade() {
                 w.set_show_settings(false);
+                w.set_show_downloads(false);
                 sync_ui(&w, &st, &pins.borrow(), &assets.borrow(), &settings.borrow(), engine.borrow().as_ref());
             }
         });
@@ -991,10 +1263,12 @@ fn main() -> Result<(), slint::PlatformError> {
         let assets = assets.clone();
         let settings = settings.clone();
         let show_settings = show_settings.clone();
+        let show_downloads = show_downloads.clone();
         let engine = engine.clone();
         let vis = sync_viewport_visibility.clone();
         move || {
             show_settings.set(false);
+            show_downloads.set(false);
             let mut st = store.borrow_mut();
             st.open_tab("about:newtab", None);
             {
@@ -1006,6 +1280,7 @@ fn main() -> Result<(), slint::PlatformError> {
             }
             if let Some(w) = weak.upgrade() {
                 w.set_show_settings(false);
+                w.set_show_downloads(false);
                 w.set_has_page_image(false);
                 w.set_page_cursor_kind(0);
                 sync_ui(&w, &st, &pins.borrow(), &assets.borrow(), &settings.borrow(), engine.borrow().as_ref());
@@ -1021,11 +1296,13 @@ fn main() -> Result<(), slint::PlatformError> {
         let assets = assets.clone();
         let settings = settings.clone();
         let show_settings = show_settings.clone();
+        let show_downloads = show_downloads.clone();
         let engine = engine.clone();
         let vp = current_viewport.clone();
         let vis = sync_viewport_visibility.clone();
         move |tab_id: TabId| {
             show_settings.set(false);
+            show_downloads.set(false);
             assets.borrow_mut().favicons.remove(&tab_id);
             let mut st = store.borrow_mut();
             st.close_tab(tab_id);
@@ -1042,6 +1319,7 @@ fn main() -> Result<(), slint::PlatformError> {
             }
             if let Some(w) = weak.upgrade() {
                 w.set_show_settings(false);
+                w.set_show_downloads(false);
                 w.invoke_clear_address_focus();
                 sync_ui(&w, &st, &pins.borrow(), &assets.borrow(), &settings.borrow(), engine.borrow().as_ref());
                 if active_is_new_tab {
@@ -1058,16 +1336,19 @@ fn main() -> Result<(), slint::PlatformError> {
         let assets = assets.clone();
         let settings = settings.clone();
         let show_settings = show_settings.clone();
+        let show_downloads = show_downloads.clone();
         let engine = engine.clone();
         let vp = current_viewport.clone();
         let vis = sync_viewport_visibility.clone();
         move |tab_id: TabId| {
             show_settings.set(false);
+            show_downloads.set(false);
             let mut st = store.borrow_mut();
             if st.active_tab == Some(tab_id) {
                 vis(&st, engine.borrow_mut().as_mut());
                 if let Some(w) = weak.upgrade() {
                     w.set_show_settings(false);
+                    w.set_show_downloads(false);
                 }
                 return;
             }
@@ -1098,6 +1379,7 @@ fn main() -> Result<(), slint::PlatformError> {
 
             if let Some(w) = weak.upgrade() {
                 w.set_show_settings(false);
+                w.set_show_downloads(false);
                 w.set_has_page_image(false);
                 w.set_page_cursor_kind(0);
                 w.invoke_clear_address_focus();
@@ -1148,6 +1430,57 @@ fn main() -> Result<(), slint::PlatformError> {
 
     let last_close_shortcut = Rc::new(Cell::new(None::<std::time::Instant>));
     let last_new_shortcut = Rc::new(Cell::new(None::<std::time::Instant>));
+    let last_mute_shortcut = Rc::new(Cell::new(None::<std::time::Instant>));
+
+    let do_toggle_mute_tab = {
+        let weak = window.as_weak();
+        let store = store.clone();
+        let pins = pins.clone();
+        let assets = assets.clone();
+        let settings = settings.clone();
+        let engine = engine.clone();
+        move |tab_id: TabId| {
+            let muted_now = store.borrow_mut().toggle_tab_muted(tab_id);
+            if let Some(muted) = muted_now {
+                engine.borrow_mut().set_tab_muted(tab_id, muted);
+                if let Some(w) = weak.upgrade() {
+                    sync_ui(
+                        &w,
+                        &store.borrow(),
+                        &pins.borrow(),
+                        &assets.borrow(),
+                        &settings.borrow(),
+                        engine.borrow().as_ref(),
+                    );
+                }
+            }
+        }
+    };
+
+    {
+        let f = do_toggle_mute_tab.clone();
+        window.on_toggle_mute_tab(move |id| f(TabId(id as u64)));
+    }
+
+    {
+        let store = store.clone();
+        let f = do_toggle_mute_tab.clone();
+        let last_mute = last_mute_shortcut.clone();
+        window.on_toggle_mute_active(move || {
+            let now = std::time::Instant::now();
+            if last_mute
+                .get()
+                .is_some_and(|prev| now.duration_since(prev).as_millis() < 200)
+            {
+                return;
+            }
+            last_mute.set(Some(now));
+            let active_id = store.borrow().active_tab;
+            if let Some(id) = active_id {
+                f(id);
+            }
+        });
+    }
 
     {
         let store = store.clone();
@@ -1162,7 +1495,8 @@ fn main() -> Result<(), slint::PlatformError> {
                 return;
             }
             last_close.set(Some(now));
-            if let Some(id) = store.borrow().active_tab {
+            let active_id = store.borrow().active_tab;
+            if let Some(id) = active_id {
                 f(id);
             }
         });
@@ -1294,6 +1628,9 @@ fn main() -> Result<(), slint::PlatformError> {
         let action_new_tab = do_new_tab;
         let action_close_tab = do_close_tab;
         let action_cycle_tab = do_cycle_tab;
+        let action_toggle_mute = do_toggle_mute_tab;
+        let pending_thumb_captures: RefCell<Vec<(std::time::Instant, TabId, String)>> =
+            RefCell::new(Vec::new());
         pump_timer.start(TimerMode::Repeated, tick_interval, move || {
             // 0. Lazy-attach native child surfaces once the Slint window has real non-zero bounds.
             if !initialized.get() {
@@ -1537,6 +1874,27 @@ fn main() -> Result<(), slint::PlatformError> {
                 }
             }
 
+            // 4b. Trigger any due delayed thumbnail captures once the page has had a moment to paint.
+            {
+                let now = std::time::Instant::now();
+                let mut due = Vec::new();
+                pending_thumb_captures.borrow_mut().retain(|(when, tid, url)| {
+                    if *when <= now {
+                        due.push((*tid, url.clone()));
+                        false
+                    } else {
+                        true
+                    }
+                });
+                let active_id = store.borrow().active_tab;
+                for (tid, url) in due {
+                    let key = normalize_key(&url);
+                    if active_id == Some(tid) && !thumb_cache::is_fresh(&key) {
+                        engine.borrow_mut().capture_thumbnail(tid, &url);
+                    }
+                }
+            }
+
             // 5. Pump Servo & Compat events.
             let events = engine.borrow_mut().spin_event_loop();
             if events.is_empty() {
@@ -1544,11 +1902,13 @@ fn main() -> Result<(), slint::PlatformError> {
             }
 
             let mut ui_dirty = false;
+            let mut downloads_dirty = false;
             let mut viewport_dirty = false;
             let mut active_frame_ready = false;
             let mut clear_url_focus = false;
             let mut shortcut_new_tab = false;
             let mut shortcut_close_tab = false;
+            let mut shortcut_toggle_mute = false;
             let mut shortcut_cycle_delta: Option<i32> = None;
             let mut new_cursor = None;
             let mut thumbs_to_capture: Vec<(TabId, String)> = Vec::new();
@@ -1573,15 +1933,77 @@ fn main() -> Result<(), slint::PlatformError> {
                             st.set_tab_loading(tab_id, loading);
                             if !loading {
                                 if let Some(tab) = st.tabs.iter().find(|t| t.id == tab_id) {
-                                    let key = normalize_key(&tab.url);
-                                    if pins.borrow().is_pinned(&tab.url)
-                                        && !thumb_cache::is_fresh(&key)
-                                    {
-                                        thumbs_to_capture.push((tab_id, tab.url.clone()));
+                                    if let Some(pin_url) = pins.borrow().matching_pin_url(&tab.url) {
+                                        let key = normalize_key(&pin_url);
+                                        if !thumb_cache::is_fresh(&key) {
+                                            thumbs_to_capture.push((tab_id, pin_url));
+                                        }
                                     }
                                 }
                             }
                             ui_dirty = true;
+                        }
+                        EngineEvent::AudioStateChanged { tab_id, playing } => {
+                            st.set_tab_playing_audio(tab_id, playing);
+                            ui_dirty = true;
+                        }
+                        EngineEvent::DownloadStarted {
+                            id,
+                            file_name,
+                            path,
+                            url: _,
+                            total_bytes,
+                        } => {
+                            let mut list = downloads.borrow_mut();
+                            list.insert(
+                                0,
+                                DownloadRecord {
+                                    id,
+                                    file_name,
+                                    path,
+                                    state: DownloadState::InProgress,
+                                    received_bytes: 0,
+                                    total_bytes,
+                                },
+                            );
+                            downloads_dirty = true;
+                        }
+                        EngineEvent::DownloadProgress {
+                            id,
+                            received_bytes,
+                            total_bytes,
+                        } => {
+                            let mut list = downloads.borrow_mut();
+                            if let Some(rec) = list.iter_mut().find(|r| r.id == id) {
+                                rec.received_bytes = received_bytes;
+                                if total_bytes.is_some() {
+                                    rec.total_bytes = total_bytes;
+                                }
+                                downloads_dirty = true;
+                            }
+                        }
+                        EngineEvent::DownloadStateChanged {
+                            id,
+                            state,
+                            received_bytes,
+                            total_bytes,
+                            path,
+                        } => {
+                            let mut list = downloads.borrow_mut();
+                            if let Some(rec) = list.iter_mut().find(|r| r.id == id) {
+                                rec.state = state;
+                                rec.received_bytes = received_bytes;
+                                if total_bytes.is_some() {
+                                    rec.total_bytes = total_bytes;
+                                }
+                                if !path.is_empty() {
+                                    rec.path = path;
+                                }
+                                if state == DownloadState::Completed && !show_downloads.get() {
+                                    has_unseen_complete_download.set(true);
+                                }
+                                downloads_dirty = true;
+                            }
                         }
                         EngineEvent::CursorChanged { tab_id, cursor } => {
                             if active_id == Some(tab_id) {
@@ -1628,6 +2050,9 @@ fn main() -> Result<(), slint::PlatformError> {
                         EngineEvent::ShortcutCloseTab => {
                             shortcut_close_tab = true;
                         }
+                        EngineEvent::ShortcutToggleMute => {
+                            shortcut_toggle_mute = true;
+                        }
                         EngineEvent::ShortcutCycleTab { delta } => {
                             shortcut_cycle_delta = Some(delta);
                         }
@@ -1666,8 +2091,19 @@ fn main() -> Result<(), slint::PlatformError> {
                 vis(&store.borrow(), engine.borrow_mut().as_mut());
             }
 
-            for (tab_id, url) in thumbs_to_capture {
-                engine.borrow_mut().capture_thumbnail(tab_id, &url);
+            if !thumbs_to_capture.is_empty() {
+                let capture_at =
+                    std::time::Instant::now() + std::time::Duration::from_millis(600);
+                let mut pending = pending_thumb_captures.borrow_mut();
+                for (tab_id, url) in thumbs_to_capture {
+                    let key = normalize_key(&url);
+                    if !pending
+                        .iter()
+                        .any(|(_, tid, u)| *tid == tab_id && normalize_key(u) == key)
+                    {
+                        pending.push((capture_at, tab_id, url));
+                    }
+                }
             }
 
             if let Some(w) = weak.upgrade() {
@@ -1687,6 +2123,13 @@ fn main() -> Result<(), slint::PlatformError> {
                         &assets.borrow(),
                         &settings.borrow(),
                         engine.borrow().as_ref(),
+                    );
+                }
+                if downloads_dirty {
+                    sync_downloads_ui(
+                        &w,
+                        &downloads.borrow(),
+                        has_unseen_complete_download.get(),
                     );
                 }
                 if active_frame_ready && !engine.borrow().uses_native_surface() {
@@ -1718,6 +2161,18 @@ fn main() -> Result<(), slint::PlatformError> {
                     let active_id = store.borrow().active_tab;
                     if let Some(id) = active_id {
                         action_close_tab(id);
+                    }
+                }
+            } else if shortcut_toggle_mute {
+                let now = std::time::Instant::now();
+                let allowed = last_mute_shortcut
+                    .get()
+                    .is_none_or(|prev| now.duration_since(prev).as_millis() >= 200);
+                if allowed {
+                    last_mute_shortcut.set(Some(now));
+                    let active_id = store.borrow().active_tab;
+                    if let Some(id) = active_id {
+                        action_toggle_mute(id);
                     }
                 }
             } else if let Some(delta) = shortcut_cycle_delta {
