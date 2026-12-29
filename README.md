@@ -18,7 +18,7 @@
 
 ## Download (Windows)
 
-Baixe o executável pronto na página de **[Releases](https://github.com/smcgustavo/Lume/releases/latest)** (`Lume-v0.1.0-windows-x64.exe`).
+Baixe o executável pronto na página de **[Releases](https://github.com/smcgustavo/Lume/releases/latest)** (`Lume-v0.1.2-windows-x64.exe`).
 
 - **Requisito:** Microsoft Edge WebView2 Runtime (já pré-instalado no Windows 11 e na maioria dos sistemas Windows 10).
 - **Portátil:** Não requer instalação — basta executar o `.exe`. Não abre janela de terminal.

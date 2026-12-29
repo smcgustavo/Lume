@@ -319,11 +319,10 @@ impl WebView2Backend {
 
     fn ensure_web_context(&mut self) -> &mut WebContext {
         self.web_context.get_or_insert_with(|| {
-            let data_dir = std::env::var("LOCALAPPDATA")
-                .ok()
-                .map(|local| PathBuf::from(local).join("Lume").join("webview2_profile"));
+            let data_dir = webview2_profile_dir();
             if let Some(ref dir) = data_dir {
                 let _ = std::fs::create_dir_all(dir);
+                clear_history_in_dir(dir);
             }
             tracing::info!(?data_dir, "Initializing on-demand WebView2 context");
             WebContext::new(data_dir)
@@ -334,6 +333,48 @@ impl WebView2Backend {
         if let Ok(mut q) = queue.lock() {
             q.push(ev);
         }
+    }
+}
+
+fn webview2_profile_dir() -> Option<PathBuf> {
+    std::env::var("LOCALAPPDATA")
+        .ok()
+        .map(|local| PathBuf::from(local).join("Lume").join("webview2_profile"))
+}
+
+fn clear_history_in_dir(profile_dir: &Path) {
+    let default_dir = profile_dir.join("EBWebView").join("Default");
+    for name in [
+        "History",
+        "History-journal",
+        "History-wal",
+        "History-shm",
+        "Visited Links",
+    ] {
+        let target = default_dir.join(name);
+        if target.exists() {
+            match std::fs::remove_file(&target) {
+                Ok(()) => tracing::info!(path = %target.display(), "cleared WebView2 history file"),
+                Err(err) => {
+                    tracing::debug!(path = %target.display(), ?err, "could not remove WebView2 history file yet")
+                }
+            }
+        }
+    }
+}
+
+/// Removes Chromium/WebView2 browsing history files while keeping cookies, logins, and cache.
+pub fn clear_webview2_history_files() {
+    if let Some(dir) = webview2_profile_dir() {
+        clear_history_in_dir(&dir);
+    }
+}
+
+impl Drop for WebView2Backend {
+    fn drop(&mut self) {
+        self.views.clear();
+        self.web_context.take();
+        clear_webview2_history_files();
     }
 }
 
