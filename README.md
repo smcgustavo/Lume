@@ -68,6 +68,18 @@ Comparativo automatizado de consumo de memória e velocidade de carregamento (m�
 | **Page Load** | 809,4 ms | **690,9 ms** | 734,1 ms |
 | **Cold Start + Load** | 1578,0 ms | **1231,8 ms** | 1280,2 ms |
 
+#### Detalhe de RAM estabilizada por página (1 aba)
+
+| Página | Lume | Chrome | Edge |
+| --- | ---: | ---: | ---: |
+| `example.com` | **105,8 MB** | 194,2 MB | 242,2 MB |
+| `news.ycombinator.com` | **105,8 MB** | 196,7 MB | 238,9 MB |
+| `en.wikipedia.org/wiki/Rust_(programming_language)` | **178,7 MB** | 257,5 MB | 309,3 MB |
+| `github.com/smcgustavo/Lume` | **189,7 MB** | 266,6 MB | 320,0 MB |
+| `www.youtube.com` | **423,6 MB** | 553,0 MB | 619,7 MB |
+| **Média (sem YouTube)** | **145,0 MB** | 228,8 MB | 277,6 MB |
+| **Média geral (5 sites)** | **200,7 MB** | 293,6 MB | 346,0 MB |
+
 ### Ambiente de teste
 
 - **CPU:** AMD Ryzen 5 9600X (6 núcleos / 12 threads)
