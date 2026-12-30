@@ -1,0 +1,183 @@
+{
+  "timestamp": "20261230_141357",
+  "system": "Windows-11-10.0.28000-SP0",
+  "browsers": {
+    "firefox": {
+      "path": "C:\\Program Files\\Mozilla Firefox\\firefox.exe",
+      "version": "162.0.2"
+    }
+  },
+  "urls": [
+    "https://example.com",
+    "https://en.wikipedia.org/wiki/Rust_(programming_language)",
+    "https://github.com/smcgustavo/Lume",
+    "https://news.ycombinator.com",
+    "https://www.youtube.com"
+  ],
+  "runs": 2,
+  "settle_s": 4.0,
+  "page_results": [
+    {
+      "browser": "firefox",
+      "url": "https://example.com",
+      "run_index": 1,
+      "ok": true,
+      "error": null,
+      "final_url": "https://example.com/",
+      "wall_load_ms": 1663.4,
+      "dom_content_loaded_ms": 258.0,
+      "page_load_ms": 283.0,
+      "ttfb_ms": 23.0,
+      "ram_settled_mb": 525.8,
+      "ram_peak_mb": 556.9,
+      "process_count": 12
+    },
+    {
+      "browser": "firefox",
+      "url": "https://en.wikipedia.org/wiki/Rust_(programming_language)",
+      "run_index": 1,
+      "ok": true,
+      "error": null,
+      "final_url": "https://en.wikipedia.org/wiki/Rust_(programming_language)",
+      "wall_load_ms": 1990.5,
+      "dom_content_loaded_ms": 420.0,
+      "page_load_ms": 506.0,
+      "ttfb_ms": 16.0,
+      "ram_settled_mb": 594.9,
+      "ram_peak_mb": 631.6,
+      "process_count": 13
+    },
+    {
+      "browser": "firefox",
+      "url": "https://github.com/smcgustavo/Lume",
+      "run_index": 1,
+      "ok": true,
+      "error": null,
+      "final_url": "https://github.com/smcgustavo/Lume",
+      "wall_load_ms": 2147.1,
+      "dom_content_loaded_ms": 610.0,
+      "page_load_ms": 809.0,
+      "ttfb_ms": 21.0,
+      "ram_settled_mb": 669.0,
+      "ram_peak_mb": 713.0,
+      "process_count": 12
+    },
+    {
+      "browser": "firefox",
+      "url": "https://news.ycombinator.com",
+      "run_index": 1,
+      "ok": true,
+      "error": null,
+      "final_url": "https://news.ycombinator.com/",
+      "wall_load_ms": 2262.3,
+      "dom_content_loaded_ms": 908.0,
+      "page_load_ms": 1119.0,
+      "ttfb_ms": 197.0,
+      "ram_settled_mb": 476.4,
+      "ram_peak_mb": 541.4,
+      "process_count": 12
+    },
+    {
+      "browser": "firefox",
+      "url": "https://www.youtube.com",
+      "run_index": 1,
+      "ok": true,
+      "error": null,
+      "final_url": "https://www.youtube.com/",
+      "wall_load_ms": 5284.8,
+      "dom_content_loaded_ms": 492.0,
+      "page_load_ms": 2060.0,
+      "ttfb_ms": 147.0,
+      "ram_settled_mb": 864.4,
+      "ram_peak_mb": 997.4,
+      "process_count": 15
+    },
+    {
+      "browser": "firefox",
+      "url": "https://example.com",
+      "run_index": 2,
+      "ok": true,
+      "error": null,
+      "final_url": "https://example.com/",
+      "wall_load_ms": 1746.5,
+      "dom_content_loaded_ms": 245.0,
+      "page_load_ms": 253.0,
+      "ttfb_ms": 13.0,
+      "ram_settled_mb": 515.3,
+      "ram_peak_mb": 545.5,
+      "process_count": 12
+    },
+    {
+      "browser": "firefox",
+      "url": "https://en.wikipedia.org/wiki/Rust_(programming_language)",
+      "run_index": 2,
+      "ok": true,
+      "error": null,
+      "final_url": "https://en.wikipedia.org/wiki/Rust_(programming_language)",
+      "wall_load_ms": 1940.8,
+      "dom_content_loaded_ms": 420.0,
+      "page_load_ms": 499.0,
+      "ttfb_ms": 13.0,
+      "ram_settled_mb": 586.2,
+      "ram_peak_mb": 616.5,
+      "process_count": 13
+    },
+    {
+      "browser": "firefox",
+      "url": "https://github.com/smcgustavo/Lume",
+      "run_index": 2,
+      "ok": true,
+      "error": null,
+      "final_url": "https://github.com/smcgustavo/Lume",
+      "wall_load_ms": 2148.2,
+      "dom_content_loaded_ms": 554.0,
+      "page_load_ms": 869.0,
+      "ttfb_ms": 29.0,
+      "ram_settled_mb": 649.9,
+      "ram_peak_mb": 684.2,
+      "process_count": 12
+    },
+    {
+      "browser": "firefox",
+      "url": "https://news.ycombinator.com",
+      "run_index": 2,
+      "ok": true,
+      "error": null,
+      "final_url": "https://news.ycombinator.com/",
+      "wall_load_ms": 2463.5,
+      "dom_content_loaded_ms": 930.0,
+      "page_load_ms": 1158.0,
+      "ttfb_ms": 199.0,
+      "ram_settled_mb": 468.5,
+      "ram_peak_mb": 564.8,
+      "process_count": 12
+    },
+    {
+      "browser": "firefox",
+      "url": "https://www.youtube.com",
+      "run_index": 2,
+      "ok": true,
+      "error": null,
+      "final_url": "https://www.youtube.com/",
+      "wall_load_ms": 4193.1,
+      "dom_content_loaded_ms": 392.0,
+      "page_load_ms": 1212.0,
+      "ttfb_ms": 133.0,
+      "ram_settled_mb": 856.8,
+      "ram_peak_mb": 995.2,
+      "process_count": 15
+    }
+  ],
+  "multitab_results": [
+    {
+      "browser": "firefox",
+      "run_index": 1,
+      "tab_count": 5,
+      "ok": true,
+      "error": null,
+      "ram_settled_mb": 905.4,
+      "ram_peak_mb": 1200.3,
+      "process_count": 19
+    }
+  ]
+}

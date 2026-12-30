@@ -63,6 +63,11 @@ DEFAULT_EDGE_PATHS = [
     Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"),
     Path(r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"),
 ]
+DEFAULT_FIREFOX_PATHS = [
+    Path(r"C:\Program Files\Mozilla Firefox\firefox.exe"),
+    Path(r"C:\Program Files (x86)\Mozilla Firefox\firefox.exe"),
+    Path(os.environ.get("LOCALAPPDATA", "")) / r"Mozilla Firefox\firefox.exe",
+]
 
 
 # ---------------------------------------------------------------------------
@@ -341,6 +346,47 @@ class SimpleCDPClient:
         return json.loads(val)
 
 
+class SimpleBiDiClient(SimpleCDPClient):
+    """Cliente WebDriver BiDi (Firefox --remote-debugging-port) reutilizando o WebSocket."""
+
+    def __init__(self, port: int, timeout: float = 10.0) -> None:
+        super().__init__(f"ws://127.0.0.1:{port}/session", timeout=timeout)
+        self.send_command("session.new", {"capabilities": {}})
+
+    def get_contexts(self) -> list[dict[str, Any]]:
+        res = self.send_command("browsingContext.getTree", {})
+        return res.get("result", {}).get("contexts", []) or []
+
+    def pick_context(self, expected_url: str) -> str | None:
+        contexts = self.get_contexts()
+        if not contexts:
+            return None
+        expected_host = urllib.parse.urlparse(expected_url).netloc.lower()
+        for ctx in contexts:
+            u = (ctx.get("url") or "").lower()
+            if expected_host and expected_host in u:
+                return ctx.get("context")
+        for ctx in contexts:
+            u = (ctx.get("url") or "").lower()
+            if u and not u.startswith(("about:", "chrome:", "moz-extension:")):
+                return ctx.get("context")
+        return contexts[0].get("context")
+
+    def evaluate_json_in_context(self, context_id: str, expression: str) -> Any:
+        res = self.send_command(
+            "script.evaluate",
+            {
+                "expression": f"JSON.stringify((() => {{ {expression} }})())",
+                "target": {"context": context_id},
+                "awaitPromise": False,
+            },
+        )
+        val = res.get("result", {}).get("result", {}).get("value")
+        if val is None:
+            return None
+        return json.loads(val)
+
+
 # ---------------------------------------------------------------------------
 # Utilitários de detecção e execução dos navegadores
 # ---------------------------------------------------------------------------
@@ -426,6 +472,38 @@ def launch_browser(
         cmd = [str(exe_path)]
         for u in urls:
             cmd.extend(["--url", u])
+        return subprocess.Popen(cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    if browser_key == "firefox":
+        env["MOZ_NO_REMOTE"] = "1"
+        # Suprime telas de boas-vindas e verificação de navegador padrão no perfil limpo
+        user_js = (
+            'user_pref("browser.shell.checkDefaultBrowser", false);\n'
+            'user_pref("browser.aboutwelcome.enabled", false);\n'
+            'user_pref("trailhead.firstrun.didSeeAboutWelcome", true);\n'
+            'user_pref("startup.homepage_welcome_url", "");\n'
+            'user_pref("startup.homepage_welcome_url.additional", "");\n'
+            'user_pref("startup.homepage_override_url", "");\n'
+            'user_pref("datareporting.policy.dataSubmissionPolicyBypassNotification", true);\n'
+        )
+        (profile_dir / "user.js").write_text(user_js, encoding="utf-8")
+        cmd = [
+            str(exe_path),
+            "-profile",
+            str(profile_dir),
+            "--new-instance",
+            "-wait-for-browser",
+            f"--remote-debugging-port={cdp_port}",
+            "-width",
+            "1280",
+            "-height",
+            "800",
+        ]
+        if len(urls) == 1:
+            cmd.append(urls[0])
+        else:
+            for u in urls:
+                cmd.extend(["-new-tab", u])
         return subprocess.Popen(cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     common_flags = [
@@ -516,7 +594,8 @@ def run_single_page_test(
         perf_data: dict[str, Any] | None = None
         wall_load_ms: float | None = None
 
-        # 1. Aguarda CDP subir e a página alvo concluir o carregamento
+        # 1. Aguarda CDP/BiDi subir e a página alvo concluir o carregamento
+        bidi: SimpleBiDiClient | None = None
         while time.perf_counter() < deadline:
             if proc.poll() is not None:
                 return PageRunResult(
@@ -531,34 +610,62 @@ def run_single_page_test(
             if ram_now > ram_peak:
                 ram_peak = ram_now
 
-            if cdp is None:
-                pages = fetch_cdp_pages(cdp_port)
-                target = pick_target_page(pages, url)
-                if target:
-                    ws_url = target["webSocketDebuggerUrl"]
+            if browser_key == "firefox":
+                if bidi is None:
                     try:
-                        cdp = SimpleCDPClient(ws_url, timeout=4.0)
+                        bidi = SimpleBiDiClient(cdp_port, timeout=4.0)
                     except Exception:
+                        bidi = None
+                if bidi is not None:
+                    try:
+                        ctx_id = bidi.pick_context(url)
+                        if ctx_id:
+                            info = bidi.evaluate_json_in_context(ctx_id, PERF_JS)
+                            if info:
+                                href = (info.get("href") or "").lower()
+                                ready = info.get("readyState")
+                                load_end = info.get("loadEventEnd") or 0
+                                is_real_page = href and not href.startswith(("about:", "chrome:", "moz-extension:"))
+                                if is_real_page and ready == "complete" and load_end > 0:
+                                    wall_load_ms = (time.perf_counter() - t0) * 1000.0
+                                    perf_data = info
+                                    break
+                    except Exception:
+                        bidi.close()
+                        bidi = None
+            else:
+                if cdp is None:
+                    pages = fetch_cdp_pages(cdp_port)
+                    target = pick_target_page(pages, url)
+                    if target:
+                        ws_url = target["webSocketDebuggerUrl"]
+                        try:
+                            cdp = SimpleCDPClient(ws_url, timeout=4.0)
+                        except Exception:
+                            cdp = None
+
+                if cdp is not None:
+                    try:
+                        info = cdp.evaluate_json(PERF_JS)
+                        if info:
+                            href = (info.get("href") or "").lower()
+                            ready = info.get("readyState")
+                            load_end = info.get("loadEventEnd") or 0
+                            is_real_page = href and not href.startswith(("about:", "chrome:", "edge:"))
+                            if is_real_page and ready == "complete" and load_end > 0:
+                                wall_load_ms = (time.perf_counter() - t0) * 1000.0
+                                perf_data = info
+                                break
+                    except Exception:
+                        # Navegação em andamento pode reiniciar contexto JS; reconecta
+                        cdp.close()
                         cdp = None
 
-            if cdp is not None:
-                try:
-                    info = cdp.evaluate_json(PERF_JS)
-                    if info:
-                        href = (info.get("href") or "").lower()
-                        ready = info.get("readyState")
-                        load_end = info.get("loadEventEnd") or 0
-                        is_real_page = href and not href.startswith(("about:", "chrome:", "edge:"))
-                        if is_real_page and ready == "complete" and load_end > 0:
-                            wall_load_ms = (time.perf_counter() - t0) * 1000.0
-                            perf_data = info
-                            break
-                except Exception:
-                    # Navegação em andamento pode reiniciar contexto JS; reconecta
-                    cdp.close()
-                    cdp = None
-
             time.sleep(0.15)
+
+        if bidi is not None:
+            bidi.close()
+            bidi = None
 
         if perf_data is None:
             return PageRunResult(
@@ -730,7 +837,7 @@ def build_summary(
     multi_results: list[MultiTabResult],
 ) -> tuple[str, str]:
     browser_keys = list(browsers.keys())
-    display_names = {"lume": "Lume", "chrome": "Chrome", "edge": "Edge"}
+    display_names = {"lume": "Lume", "chrome": "Chrome", "edge": "Edge", "firefox": "Firefox"}
 
     # Agrega medianas por (browser, url)
     by_bu: dict[tuple[str, str], dict[str, float | None]] = {}
@@ -753,10 +860,11 @@ def build_summary(
             vals = [by_bu[(b, u)][metric] for u in urls if by_bu[(b, u)][metric] is not None]
             overall.setdefault(b, {})[metric] = round(statistics.mean(vals), 1) if vals else None
 
+    title_browsers = " vs ".join(display_names[b] for b in browser_keys)
     # Markdown
     now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     md: list[str] = [
-        "# Benchmark: Lume vs Chrome vs Edge",
+        f"# Benchmark: {title_browsers}",
         "",
         f"- **Data:** {now_str}",
         f"- **Sistema:** {platform.platform()} ({platform.machine()})",
@@ -795,7 +903,7 @@ def build_summary(
         md.append("")
         md.append("### Comparativo Lume vs Concorrentes (negativo = Lume menor/mais rápido)")
         md.append("")
-        for other in ("chrome", "edge"):
+        for other in ("chrome", "edge", "firefox"):
             if other in overall:
                 ram_d = pct_diff(overall["lume"]["ram_mb"], overall[other]["ram_mb"])
                 wall_d = pct_diff(overall["lume"]["wall_load_ms"], overall[other]["wall_load_ms"])
@@ -853,7 +961,7 @@ def build_summary(
     term_lines = [
         "",
         "=" * 78,
-        "  RESUMO DO BENCHMARK — LUME vs CHROME vs EDGE",
+        f"  RESUMO DO BENCHMARK — {title_browsers.upper()}",
         "=" * 78,
         f"{'Métrica':<28} " + " ".join(f"{display_names[b]:>14}" for b in browser_keys),
         "-" * 78,
@@ -923,13 +1031,14 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--browsers",
         nargs="+",
-        choices=["lume", "chrome", "edge"],
-        default=["lume", "chrome", "edge"],
+        choices=["lume", "chrome", "edge", "firefox"],
+        default=["lume", "chrome", "edge", "firefox"],
         help="Quais navegadores incluir no teste",
     )
     parser.add_argument("--lume-path", type=Path, default=None, help="Caminho manual do executável do Lume")
     parser.add_argument("--chrome-path", type=Path, default=None, help="Caminho manual do chrome.exe")
     parser.add_argument("--edge-path", type=Path, default=None, help="Caminho manual do msedge.exe")
+    parser.add_argument("--firefox-path", type=Path, default=None, help="Caminho manual do firefox.exe")
     parser.add_argument(
         "--out-dir",
         type=Path,
@@ -950,6 +1059,7 @@ def main() -> int:
         "lume": [args.lume_path] if args.lume_path else DEFAULT_LUME_PATHS,
         "chrome": [args.chrome_path] if args.chrome_path else DEFAULT_CHROME_PATHS,
         "edge": [args.edge_path] if args.edge_path else DEFAULT_EDGE_PATHS,
+        "firefox": [args.firefox_path] if args.firefox_path else DEFAULT_FIREFOX_PATHS,
     }
 
     browsers: dict[str, dict[str, Any]] = {}
