@@ -50,11 +50,48 @@ Baixe o executável pronto na página de **[Releases](https://github.com/smcgust
 
 ---
 
+## Benchmark (Lume vs Chrome vs Edge)
+
+Comparativo automatizado de consumo de memória e velocidade de carregamento (média das medianas em 5 sites variados):
+
+- **Economia média de RAM (1 aba):** **-31,6%** em relação ao Chrome (`200,7 MB` vs `293,6 MB`) e **-42,0%** em relação ao Edge (`346,0 MB`).
+- **Economia de RAM (5 abas simultâneas):** **-31,6%** vs Chrome (`405,9 MB` vs `593,0 MB`) e **-41,7%** vs Edge (`696,7 MB`), usando **10 processos** contra 19 (Chrome) e 27 (Edge).
+- **Velocidade média:** **DOMContentLoaded** praticamente empatado (`552,4 ms` no Lume vs `533,0 ms` no Chrome e `574,3 ms` no Edge); **Page Load** em `809,4 ms` (`+17,2%` vs Chrome / `+10,3%` vs Edge) e **Cold Start + Load** em `1578,0 ms` (`+28,1%` vs Chrome / `+23,3%` vs Edge, devido à inicialização sob demanda do WebView2).
+
+| Métrica | Lume (`0.1.2`) | Chrome (`159.0`) | Edge (`159.0`) |
+| --- | ---: | ---: | ---: |
+| **RAM estabilizada (1 aba)** | **200,7 MB** | 293,6 MB | 346,0 MB |
+| **Pico de RAM (1 aba)** | **226,4 MB** | 297,9 MB | 362,7 MB |
+| **Processos (1 aba)** | **7,6** | 13,6 | 17,6 |
+| **RAM estabilizada (5 abas)** | **405,9 MB** | 593,0 MB | 696,7 MB |
+| **DOMContentLoaded** | 552,4 ms | **533,0 ms** | 574,3 ms |
+| **Page Load** | 809,4 ms | **690,9 ms** | 734,1 ms |
+| **Cold Start + Load** | 1578,0 ms | **1231,8 ms** | 1280,2 ms |
+
+### Ambiente de teste
+
+- **CPU:** AMD Ryzen 5 9600X (6 núcleos / 12 threads)
+- **GPU:** NVIDIA GeForce RTX 3060 Ti
+- **RAM:** 16 GB
+- **Sistema Operacional:** Windows 11 Pro 26H1 (Build 28000, x64)
+- **Navegadores:** Lume `v0.1.2` (WebView2), Google Chrome `159.0.8154.113`, Microsoft Edge `159.0.4402.78`
+
+### Metodologia
+
+- **Perfis limpos e isolados (cold cache):** cada execução usa um diretório de perfil temporário novo (`--user-data-dir` no Chrome/Edge e `LOCALAPPDATA` temporário no Lume), sem extensões nem dados pessoais.
+- **Memória RAM:** soma do *Private Working Set* (`K32GetProcessMemoryInfo` / `PROCESS_MEMORY_COUNTERS_EX2`, mesma métrica do Gerenciador de Tarefas do Windows) de toda a árvore de processos (processo principal + GPU + renderers + WebView2), medida após 4 s de estabilização.
+- **Tempo de carregamento:** coletado via Chrome DevTools Protocol (`--remote-debugging-port`) nos 3 navegadores (`PerformanceNavigationTiming` para `DOMContentLoaded` e `Page Load`, mais relógio de parede desde o lançamento do processo para `Cold Start + Load`).
+- **Páginas e rodadas:** 2 repetições intercaladas em 5 sites (`example.com`, Wikipedia Rust, GitHub do Lume, Hacker News e YouTube) + 1 teste abrindo as 5 abas simultaneamente.
+- Para reproduzir na sua máquina, execute `python benchmarks/run_benchmark.py` (veja [benchmarks/README.md](benchmarks/README.md)).
+
+---
+
 ## Estrutura do projeto
 
 ```text
 .
 ├── assets/                 # Logo (SVG, PNG) e ícone do Windows (ICO)
+├── benchmarks/             # Script e relatórios de benchmark (Lume vs Chrome vs Edge)
 └── crates/
     ├── browser-core/       # Modelos, omnibox, pins, configurações e persistência
     ├── browser-engine/     # Backends WebView2 (padrão) e Servo (opcional)
